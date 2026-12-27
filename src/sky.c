@@ -9,6 +9,8 @@
 #include "view.h"
 #include "polyfill.h"
 #include "raster.h"
+#include "roaddraw.h"
+#include <math.h>
 
 #define SKY_STEPS_MAX (1280 * RS_MAX + 16)
 int g_sky_steps[SKY_STEPS_MAX];   /* 0x12df40: a column's x in the picture, from the middle */
@@ -178,6 +180,106 @@ static void ring_fill(int roll, const scr2 *pt, int above, int below, const view
     raster_fill(pt->x, low_right, right, win->y + win->h - low_right, bottom);
 }
 
+/* Derive screen-space horizon right vector (rc, rs) in 16.16 directly from camera
+   matrix m's transformed world-up vector (m[3], m[4]), handling any roll and 180-deg
+   roof flips encoded in pitch. */
+static void sky_axes_from_m(const int m[9], int *rc, int *rs)
+{
+    double ux = (double)m[3], uy = -(double)m[4];
+    double len = hypot(ux, uy);
+
+    if (len < 1.0) {
+        *rc = 0x10000;
+        *rs = 0;
+        return;
+    }
+    *rc = (int)(-uy / len * 65536.0);
+    *rs = (int)(ux / len * 65536.0);
+}
+
+/* 360-degree rotated sky/ground half-planes through pt using unit horizon right (rc, rs). */
+static void sky_fill_rotated(int rc, int rs, const scr2 *pt, const road_window *win, int top_col, int bot_col)
+{
+    int R = (win->w + win->h) * 2;
+    int hx = (int)((long long)rc * R >> 16), hy = (int)((long long)rs * R >> 16);
+    int ux = (int)((long long)rs * R >> 16), uy = -(int)((long long)rc * R >> 16);
+    int xy[8];
+
+    xy[0] = pt->x - hx;      xy[1] = pt->y - hy;
+    xy[2] = pt->x + hx;      xy[3] = pt->y + hy;
+    xy[4] = pt->x + hx + ux; xy[5] = pt->y + hy + uy;
+    xy[6] = pt->x - hx + ux; xy[7] = pt->y - hy + uy;
+    poly_fill(4, xy, poly_solid_rows, top_col);
+
+    xy[4] = pt->x + hx - ux; xy[5] = pt->y + hy - uy;
+    xy[6] = pt->x - hx - ux; xy[7] = pt->y - hy - uy;
+    poly_fill(4, xy, poly_solid_rows, bot_col);
+}
+
+/* Rotate the original strip() horizon directly using off, g_sky_steps[], g_sky_rows[],
+   g_squash and cy so it scrolls with yaw identically to the original sky. */
+static void strip_rotated(const unsigned char *shape, int off, int rc, int rs, const scr2 *pt,
+                          const road_window *win, int plain)
+{
+    int w = rd16(shape + 4), h = rd16(shape + 6), cy = rd16(shape + 0xa);
+    int n = fixmul(h - 1, g_squash), cy_px = cy * g_squash >> 16;
+    unsigned char sky_col = shape[16], gnd_col = shape[16 + w * h - 1];
+    const unsigned char *pix = shape + 16;
+    int half = g_columns / 2, max_row = 480 * g_rs;
+    int edge_step = g_columns > 1
+                  ? ((g_sky_steps[g_columns - 1] - g_sky_steps[0]) * 256) / (g_columns - 1)
+                  : 256;
+    int x0, y0, x1, y1, x, y;
+
+    if (w <= 0 || h <= 1)
+        return;
+    raster_clip(&x0, &y0, &x1, &y1);
+    if (x0 < win->x) x0 = win->x;
+    if (y0 < win->y) y0 = win->y;
+    if (x1 > win->x + win->w) x1 = win->x + win->w;
+    if (y1 > win->y + win->h) y1 = win->y + win->h;
+    if (x0 >= x1 || y0 >= y1)
+        return;
+
+    for (y = y0; y < y1; y++) {
+        unsigned char *dst = raster_row(y);
+        int dy = y - pt->y;
+        int dx0 = x0 - pt->x;
+        /* Inverse-rotate (dx, dy) into unrolled horizon space (ux, uy):
+           ux =  dx*cos(a) + dy*sin(a)
+           uy = -dx*sin(a) + dy*cos(a) */
+        int ux_acc = dx0 * rc + dy * rs;
+        int uy_acc = -dx0 * rs + dy * rc;
+        for (x = x0; x < x1; x++, ux_acc += rc, uy_acc -= rs) {
+            int ux = ux_acc >> 16;
+            int uy = uy_acc >> 16;
+            int row_off = uy + cy_px;
+            if (plain) {
+                dst[x] = uy >= 0 ? gnd_col : sky_col;
+            } else if (row_off < 0) {
+                dst[x] = sky_col;
+            } else if (row_off >= n || row_off >= max_row) {
+                dst[x] = gnd_col;
+            } else {
+                int idx = half + ux;
+                int tx_off;
+                int ty = g_sky_rows[row_off] + 1;
+                int tx;
+                if (idx < 0)
+                    tx_off = g_sky_steps[0] + ((idx * edge_step) >> 8);
+                else if (idx >= g_columns)
+                    tx_off = g_sky_steps[g_columns - 1] + (((idx - (g_columns - 1)) * edge_step) >> 8);
+                else
+                    tx_off = g_sky_steps[idx];
+                tx = (off + tx_off) % w;
+                if (tx < 0)
+                    tx += w;
+                dst[x] = pixel(pix, (long)ty * w + tx);
+            }
+        }
+    }
+}
+
 /* 0x34f1c: a panel's picture on its quad, as two triangles (0 1 2, 2 3 0) */
 static void ring_panel(const raster_tex *t, const int uv[8], const int q[8])
 {
@@ -233,14 +335,26 @@ static void ring_draw(int yaw, int roll, const vec3 *pos, const int m[9], const 
     if (g_road_mirror)
         roll = -roll;
     {
-        int a = roll >> 8, up = height - y_off, low = height + y_off;
+        int up = height - y_off, low = height + y_off;
 
-        top_x = ea_sin(a) * up >> 16;
-        top_y = -(ea_cos(a) * up >> 16);
-        low_x = ea_sin(a) * low >> 16;
-        low_y = -(ea_cos(a) * low >> 16);
-        if (!plain)
-            ring_fill(roll, pt, up, low, vw, win, shape[16], shape[16 + w * h - 1]);
+        if (g_dash_active && (m[3] != 0 || m[4] < 0)) {
+            int rc, rs;
+            sky_axes_from_m(m, &rc, &rs);
+            top_x = (int)((long long)rs * up >> 16);
+            top_y = -(int)((long long)rc * up >> 16);
+            low_x = (int)((long long)rs * low >> 16);
+            low_y = -(int)((long long)rc * low >> 16);
+            if (!plain)
+                sky_fill_rotated(rc, rs, pt, win, shape[16], shape[16 + w * h - 1]);
+        } else {
+            int a = roll >> 8;
+            top_x = ea_sin(a) * up >> 16;
+            top_y = -(ea_cos(a) * up >> 16);
+            low_x = ea_sin(a) * low >> 16;
+            low_y = -(ea_cos(a) * low >> 16);
+            if (!plain)
+                ring_fill(roll, pt, up, low, vw, win, shape[16], shape[16 + w * h - 1]);
+        }
     }
     shape_tex(shape, &tex);
     for (i = 0; i < 7; i++) {
@@ -251,7 +365,10 @@ static void ring_draw(int yaw, int roll, const vec3 *pos, const int m[9], const 
         q[4] = s[i + 1].x - low_x;  q[5] = s[i + 1].y - low_y;
         q[6] = s[i].x - low_x;      q[7] = s[i].y - low_y;
         /* off the screen to one side, facing away, or too far out */
-        if (!g_road_mirror) {
+        if (g_dash_active && (m[3] != 0 || m[4] < 0)) {
+            if (p[i].z <= 0 || p[i + 1].z <= 0)
+                continue;
+        } else if (!g_road_mirror) {
             if ((q[0] > screen && q[2] > screen) || (q[4] < 0 && q[6] < 0)
                 || q[0] > q[2] || q[6] > q[4])
                 continue;
@@ -284,7 +401,7 @@ void sky_draw(int yaw, int roll, const vec3 *pos, const int m[9], const view_win
               const road_window *win, int plain)
 {
     const unsigned char *shape;
-    int a = yaw >> 14, w, h, cy, top, bottom, off;
+    int a = yaw >> 14, w, h, cy, top, bottom, off, flipped = 0;
     vec3 d, v;
     scr2 s;
 
@@ -293,6 +410,12 @@ void sky_draw(int yaw, int roll, const vec3 *pos, const int m[9], const view_win
     d.y = 0;
     d.z = (int)((unsigned)fix_cos(a) << 8) >> g_view.far_shift;
     rotate(&d, m, &v);
+    if (g_dash_active && v.z < 0) {
+        v.x = -v.x;
+        v.y = -v.y;
+        v.z = -v.z;
+        flipped = 1;
+    }
     project_points(1, &v, &s, 16);
 
     /* the circuits (and CL3, AL3): the ring, if it has a height (0x4a9d0) */
@@ -308,6 +431,20 @@ void sky_draw(int yaw, int roll, const vec3 *pos, const int m[9], const view_win
     h = rd16(shape + 6);
     cy = rd16(shape + 0xa);
     off = (fixmul(g_road_mirror ? -yaw : yaw, 0x50000) >> 16) % w;
+    if (flipped)
+        off = (off + w / 2) % w;
+    if (off < 0)
+        off += w;
+    if (g_dash_active && (m[3] != 0 || m[4] < 0)) {
+        int rc, rs;
+        if (v.z <= 0) {
+            s.x = win->x + win->w / 2;
+            s.y = win->y + win->h / 2;
+        }
+        sky_axes_from_m(m, &rc, &rs);
+        strip_rotated(shape, off, rc, rs, &s, win, plain);
+        return;
+    }
     if (plain)
         h = cy = 0;
     top = s.y - (cy * g_squash >> 16);
@@ -343,6 +480,10 @@ void sky_behind(int yaw, int pitch, int node, int lens_h, int dy, int width, int
     shape = g_fam.horizon ? shpi_find(g_fam.horizon, "horz") : 0;
     if (!shape)
         return;
+    if (g_full_mirror) {
+        raster_fill(0, 0, width, height, shape[16]);
+        return;
+    }
     w = rd16(shape + 4);
     step = 0x1000000 / w;
     if (!g_view_res) {

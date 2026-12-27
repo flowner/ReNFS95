@@ -755,7 +755,7 @@ static void respawn(race_car *c, const vec3 *side, const vec3 *at)
 void crash_step(race_car *c)
 {
     car_body *b = &c->body;
-    vec3 up, side, fwd, at, rel, p, n;
+    vec3 up, side, at, rel, p, n;
     const unsigned char *nd;
     int best = 0, a, player = c->player >= 0 && c->player < g_humans;
 
@@ -769,8 +769,6 @@ void crash_step(race_car *c)
     up.z = -up.z;
     side = c->road_side;
     side.z = -side.z;
-    fwd = c->road_fwd;
-    fwd.z = -fwd.z;
     at = c->road_at;
     at.z = -at.z;
     body_step(b);
@@ -881,18 +879,17 @@ void crash_step(race_car *c)
             respawn(c, &side, &at);
             return;
         }
-        /* waiting: landed on its wheels along the road, it drives on */
+        /* waiting: landed upright on its wheels (any heading, matching 1995 TNFS.EXE), it drives on */
         c->speed_abs = iabs(c->road_speed);
         if (--b->wait != 0 && iabs(b->vel.y) < 0x18000 && iabs(b->spin.z) < 0x18000) {
             if (iabs(b->vel.x) < 0x18000 && iabs(b->vel.z) < 0x18000
                 && iabs(b->spin.x) < 0x18000 && iabs(b->spin.y) < 0x18000) {
-                int t1, t2;
+                int t1;
 
                 b->wait--;
                 t1 = dot8((const vec3 *)&b->m[3], &up);
-                t2 = dot8(&fwd, (const vec3 *)&b->m[6]);
                 if (t1 > 0xf70a || t1 < -0xf70a || (t1 < 0x8f5 && t1 > -0x8f5)) {
-                    if (t1 > 0xf70a && -t2 > 0xb333)
+                    if (t1 > 0xf70a)
                         land(c);
                     else if (b->wait)
                         b->wait--;

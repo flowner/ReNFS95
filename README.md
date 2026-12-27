@@ -9,12 +9,13 @@
 - Native SDL2 port of the original 1995 *The Need for Speed* (`TNFS.EXE`) single-player game: tracks, cars, head-to-head, single race, time trial, tournaments, police, traffic, replays, showcase, records, music, speech, English & German.
 - Smooth 60 FPS interpolation (toggle with `F11`).
 - **New Features** submenu (Options → New Features):
-  - Custom window & fullscreen resolutions
-  - Hi-Res 3D rendering mode
-  - Extend Screen / Hor+ widescreen view
+  - Custom window & fullscreen resolutions with automatic Hi-Res 3D race and mirror rendering
+  - Extend Screen / Hor+ widescreen view, including 16:10 & 16:9 widescreen cockpit dashboard overlays with extended live rear-view mirrors for all 8 cars
   - 3× Car Render Distance
   - Extended Scene Draw Distance (2× / 3× / 4×)
   - Full car physics option for opponents, police, and traffic
+  - Render Full Mirror View (full forward/extended draw distance and hi-res rear-view mirror)
+  - Keep Dashboard View (stay in cockpit view during crashes, flips, and spins with 360° rotated sky/horizon)
 - Built-in **first-run game data importer** supporting:
   - Game folder or mounted CD/DVD drive
   - Standard ISO 9660 (`.iso`) and raw 2352-byte MODE1/MODE2 CD images (`.bin`, `.img`)
@@ -90,12 +91,13 @@ Override with `-home <folder>` or `$RENFS_HOME`.
 Key `renfs.cfg` options:
 - `smooth 1` — 60 FPS motion interpolation
 - `fullscreen 0` — start fullscreen (`1`) or windowed (`0`)
-- `width 0`, `height 0` — custom resolution (`0` = default)
-- `hires_game 0` — render 3D race view at higher scale (`1`)
-- `extend_screen 0` — extended / Hor+ widescreen view (`1`)
+- `width 0`, `height 0` — custom resolution (`0` = original; non-zero also scales 3D race view)
+- `extend_screen 0` — extended / Hor+ widescreen view with 16:10 & 16:9 widescreen dashboards (`1`)
 - `car_render_dist 0` — 3× car render distance (`1`)
 - `scene_dist 0` — road/scenery draw distance (`0`–`3`)
 - `other_car_physics 0` — full physics for opponents/police/traffic (`1`)
+- `full_mirror 0` — render rear-view mirror at full forward distance (`1`)
+- `keep_dash 0` — keep dashboard view during crashes/flips; enables `full_mirror` (`1`)
 - `forcefeedback 100` — rumble / force feedback strength (`0`–`100`)
 
 ## Building from Source
@@ -106,6 +108,8 @@ cmake --build build -j
 ```
 
 Dependencies: C11 compiler, CMake ≥ 3.16, SDL2 development headers, and `pkg-config` (optional if CMake finds SDL2 directly). On Windows (MinGW-w64), `comdlg32`, `shell32`, and `ole32` are linked automatically for native dialogs.
+
+Widescreen cockpit dashboard overlays are located in `assets/dash/` and are loaded automatically from next to the binary or from the repository root.
 
 Source code is in [`src/`](src/).
 

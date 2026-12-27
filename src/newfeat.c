@@ -13,14 +13,14 @@
 #include <stdlib.h>
 #include <string.h>
 
-enum { NF_RESOLUTION, NF_EXTEND_SCREEN, NF_DISPLAY_MODE, NF_APPLY_GAME, NF_CAR_DIST, NF_SCENE_DIST, NF_OTHER_PHYSICS, NF_DONE, NF_CANCEL };
+enum { NF_RESOLUTION, NF_EXTEND_SCREEN, NF_DISPLAY_MODE, NF_CAR_DIST, NF_SCENE_DIST, NF_OTHER_PHYSICS, NF_FULL_MIRROR, NF_KEEP_DASH, NF_DONE, NF_CANCEL };
 
 #define MAX_RES 64
 
-/* row y positions (7 rows, evenly spaced above Done/Cancel) and mouse placement */
-static const int row_text_y[7] = { 102, 147, 192, 237, 282, 327, 372 };
-static const int row_x[9] = { 240, 240, 240, 240, 240, 240, 240, 40, 565 };
-static const int row_y[9] = { 113, 158, 203, 248, 293, 338, 383, 450, 450 };
+/* row y positions (8 rows, evenly spaced above Done/Cancel) and mouse placement */
+static const int row_text_y[8] = { 100, 140, 180, 220, 260, 300, 340, 380 };
+static const int row_x[10] = { 240, 240, 240, 240, 240, 240, 240, 240, 40, 565 };
+static const int row_y[10] = { 111, 151, 191, 231, 271, 311, 351, 391, 450, 450 };
 
 static fsh_file g_art;
 static unsigned char g_clean_bg[640 * 480];
@@ -289,8 +289,8 @@ static void draw_row(int sel, int row, const char *label, const char *val)
 }
 
 static void draw(int sel, const video_res *res_list, int n_res, int sel_res, int sel_extend,
-                 int sel_full, int sel_apply, int sel_car_dist, int sel_scene_dist,
-                 int sel_other_phys)
+                 int sel_full, int sel_car_dist, int sel_scene_dist,
+                 int sel_other_phys, int sel_full_mirror, int sel_keep_dash)
 {
     static const char *const scene_labels[4] = { "Off", "2x", "3x", "4x" };
     char val[64];
@@ -302,21 +302,22 @@ static void draw(int sel, const video_res *res_list, int n_res, int sel_res, int
 
     if (n_res > 0) {
         if (res_list[sel_res].w == 0 || res_list[sel_res].h == 0)
-            snprintf(val, sizeof val, "Default");
+            snprintf(val, sizeof val, "Original");
         else if (res_list[sel_res].is_4_3)
             snprintf(val, sizeof val, "%dx%d (4:3)", res_list[sel_res].w, res_list[sel_res].h);
         else
             snprintf(val, sizeof val, "%dx%d", res_list[sel_res].w, res_list[sel_res].h);
     } else {
-        snprintf(val, sizeof val, "Default");
+        snprintf(val, sizeof val, "Original");
     }
     draw_row(sel, NF_RESOLUTION, "Screen resolution", val);
     draw_row(sel, NF_EXTEND_SCREEN, "Extend screen", sel_extend ? "On" : "Off");
     draw_row(sel, NF_DISPLAY_MODE, "Display mode", sel_full ? "Fullscreen" : "Windowed");
-    draw_row(sel, NF_APPLY_GAME, "Apply resolution to game", sel_apply ? "On" : "Off");
     draw_row(sel, NF_CAR_DIST, "Increase car render distance", sel_car_dist ? "On" : "Off");
     draw_row(sel, NF_SCENE_DIST, "Increase scene distance", scene_labels[sel_scene_dist & 3]);
     draw_row(sel, NF_OTHER_PHYSICS, "Improved other car physics", sel_other_phys ? "On" : "Off");
+    draw_row(sel, NF_FULL_MIRROR, "Render full mirror view", sel_full_mirror ? "On" : "Off");
+    draw_row(sel, NF_KEEP_DASH, "Keep dashboard view", sel_keep_dash ? "On" : "Off");
 
     if (sel == NF_DONE)
         art("donl");
@@ -336,7 +337,8 @@ int fe_new_features(int in_race)
     char path[256];
     video_res res_list[MAX_RES];
     int n_res, cur_w, cur_h, cur_full;
-    int sel_res = 0, sel_extend, sel_full, sel_apply, sel_car_dist, sel_scene_dist, sel_other_phys;
+    int sel_res = 0, sel_extend, sel_full, sel_car_dist, sel_scene_dist, sel_other_phys;
+    int sel_full_mirror, sel_keep_dash;
     int sel = NF_RESOLUTION, redraw = 1, first = 1, changed = 0, done = 0;
     int ready = 1, released = 1, k;
     unsigned held = 0;
@@ -353,12 +355,13 @@ int fe_new_features(int in_race)
     video_get_resolution(&cur_w, &cur_h, &cur_full);
     sel_extend = files_cfg_get("extend_screen", 0) ? 1 : 0;
     sel_full = cur_full ? 1 : 0;
-    sel_apply = files_cfg_get("hires_game", 0) ? 1 : 0;
     sel_car_dist = files_cfg_get("car_render_dist", 0) ? 1 : 0;
     sel_scene_dist = files_cfg_get("scene_dist", 0);
     if (sel_scene_dist < 0 || sel_scene_dist > 3)
         sel_scene_dist = 0;
     sel_other_phys = files_cfg_get("other_car_physics", 0) ? 1 : 0;
+    sel_keep_dash = files_cfg_get("keep_dash", 0) ? 1 : 0;
+    sel_full_mirror = (files_cfg_get("full_mirror", 0) || sel_keep_dash) ? 1 : 0;
     for (int i = 0; i < n_res; i++) {
         if (res_list[i].w == cur_w && res_list[i].h == cur_h) {
             sel_res = i;
@@ -376,20 +379,22 @@ int fe_new_features(int in_race)
         int mx, my, over = -1;
 
         mouse_read(&mx, &my);
-        if (my <= 135)
+        if (my <= 131)
             over = NF_RESOLUTION;
-        else if (my <= 180)
+        else if (my <= 171)
             over = NF_EXTEND_SCREEN;
-        else if (my <= 225)
+        else if (my <= 211)
             over = NF_DISPLAY_MODE;
-        else if (my <= 270)
-            over = NF_APPLY_GAME;
-        else if (my <= 315)
+        else if (my <= 251)
             over = NF_CAR_DIST;
-        else if (my <= 360)
+        else if (my <= 291)
             over = NF_SCENE_DIST;
-        else if (my <= 420)
+        else if (my <= 331)
             over = NF_OTHER_PHYSICS;
+        else if (my <= 371)
+            over = NF_FULL_MIRROR;
+        else if (my <= 420)
+            over = NF_KEEP_DASH;
         else if (mx <= 0x141 && my <= 0x1e0)
             over = NF_DONE;
         else if (mx >= 0x143 && my <= 0x1df)
@@ -404,8 +409,8 @@ int fe_new_features(int in_race)
                 video_palette(pal, 0, 256);
                 inv_build();
                 fe_styles_init();
-                draw(sel, res_list, n_res, sel_res, sel_extend, sel_full, sel_apply,
-                     sel_car_dist, sel_scene_dist, sel_other_phys);
+                draw(sel, res_list, n_res, sel_res, sel_extend, sel_full,
+                     sel_car_dist, sel_scene_dist, sel_other_phys, sel_full_mirror, sel_keep_dash);
                 video_palette(black, 0, 256);
                 mouse_show(1);
                 g_mouse_active = 1;
@@ -416,8 +421,8 @@ int fe_new_features(int in_race)
                 fe_styles_init();
                 first = 0;
             } else {
-                draw(sel, res_list, n_res, sel_res, sel_extend, sel_full, sel_apply,
-                     sel_car_dist, sel_scene_dist, sel_other_phys);
+                draw(sel, res_list, n_res, sel_res, sel_extend, sel_full,
+                     sel_car_dist, sel_scene_dist, sel_other_phys, sel_full_mirror, sel_keep_dash);
                 mouse_show(1);
                 g_mouse_active = 1;
             }
@@ -466,12 +471,6 @@ int fe_new_features(int in_race)
                         place(sel);
                     redraw = 1;
                     break;
-                case NF_APPLY_GAME:
-                    sel_apply ^= 1;
-                    if (!g_mouse_active)
-                        place(sel);
-                    redraw = 1;
-                    break;
                 case NF_CAR_DIST:
                     sel_car_dist ^= 1;
                     if (!g_mouse_active)
@@ -490,14 +489,31 @@ int fe_new_features(int in_race)
                         place(sel);
                     redraw = 1;
                     break;
+                case NF_FULL_MIRROR:
+                    sel_full_mirror ^= 1;
+                    if (!sel_full_mirror)
+                        sel_keep_dash = 0;
+                    if (!g_mouse_active)
+                        place(sel);
+                    redraw = 1;
+                    break;
+                case NF_KEEP_DASH:
+                    sel_keep_dash ^= 1;
+                    if (sel_keep_dash)
+                        sel_full_mirror = 1;
+                    if (!g_mouse_active)
+                        place(sel);
+                    redraw = 1;
+                    break;
                 case NF_DONE:
                     if (n_res > 0)
                         video_set_resolution(res_list[sel_res].w, res_list[sel_res].h, sel_full);
                     files_cfg_set("extend_screen", sel_extend);
-                    files_cfg_set("hires_game", sel_apply);
                     files_cfg_set("car_render_dist", sel_car_dist);
                     files_cfg_set("scene_dist", sel_scene_dist);
                     files_cfg_set("other_car_physics", sel_other_phys);
+                    files_cfg_set("full_mirror", sel_full_mirror);
+                    files_cfg_set("keep_dash", sel_keep_dash);
                     done = 1;
                     break;
                 case NF_CANCEL:
@@ -543,11 +559,6 @@ int fe_new_features(int in_race)
                     sel_full ^= 1;
                     redraw = 1;
                     place(sel);
-                } else if (sel == NF_APPLY_GAME) {
-                    fe_play_sound(0x48);
-                    sel_apply ^= 1;
-                    redraw = 1;
-                    place(sel);
                 } else if (sel == NF_CAR_DIST) {
                     fe_play_sound(0x48);
                     sel_car_dist ^= 1;
@@ -561,6 +572,20 @@ int fe_new_features(int in_race)
                 } else if (sel == NF_OTHER_PHYSICS) {
                     fe_play_sound(0x48);
                     sel_other_phys ^= 1;
+                    redraw = 1;
+                    place(sel);
+                } else if (sel == NF_FULL_MIRROR) {
+                    fe_play_sound(0x48);
+                    sel_full_mirror ^= 1;
+                    if (!sel_full_mirror)
+                        sel_keep_dash = 0;
+                    redraw = 1;
+                    place(sel);
+                } else if (sel == NF_KEEP_DASH) {
+                    fe_play_sound(0x48);
+                    sel_keep_dash ^= 1;
+                    if (sel_keep_dash)
+                        sel_full_mirror = 1;
                     redraw = 1;
                     place(sel);
                 } else if (sel >= NF_DONE) {
@@ -583,10 +608,11 @@ int fe_new_features(int in_race)
             if (n_res > 0)
                 video_set_resolution(res_list[sel_res].w, res_list[sel_res].h, sel_full);
             files_cfg_set("extend_screen", sel_extend);
-            files_cfg_set("hires_game", sel_apply);
             files_cfg_set("car_render_dist", sel_car_dist);
             files_cfg_set("scene_dist", sel_scene_dist);
             files_cfg_set("other_car_physics", sel_other_phys);
+            files_cfg_set("full_mirror", sel_full_mirror);
+            files_cfg_set("keep_dash", sel_keep_dash);
             done = 1;
         }
     }

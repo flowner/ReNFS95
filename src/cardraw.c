@@ -31,7 +31,7 @@ int g_car_ticket;
 car_tyres g_car_tyres;
 int g_cars_held;
 unsigned char g_cars_seen[CARS_SEEN];
-unsigned char g_cars_behind[CARS_BEHIND];
+unsigned char g_cars_behind[CARS_BEHIND_MAX];
 int g_car_render_dist;
 const race_camera *g_camera;
 const int *g_camera_m;
@@ -73,20 +73,27 @@ void cars_seen(int cam_node)
             g_cars_seen[d] = 1;
     }
     /* 0x677f8: the same for the mirror, its node moved on half way along it */
-    memset(g_cars_behind, 0, sizeof g_cars_behind);
-    for (i = 0; i < g_ncars; i++) {
-        race_car *c = g_cars[i];
-        if (c->state == 6)
-            continue;
-        node = c->mirror_node;
-        if (c->dist + 0x29999 > 0x50000)
-            node++;
-        if (node > g_track.length * 4)
-            node -= g_track.length * 4;
-        c->mirror_node = node;
-        d = node <= cam_node ? cam_node - node : g_track.length * 4 - node + cam_node;
-        if (d < CARS_BEHIND)
-            g_cars_behind[d] = 1;
+    {
+        int behind_max = g_full_mirror ? 35 * g_scene_dist + 1 : CARS_BEHIND + 1;
+        int ref_node = (int)((unsigned)(cam_node + 1) & g_track.node_mask);
+
+        if (behind_max > CARS_BEHIND_MAX)
+            behind_max = CARS_BEHIND_MAX;
+        memset(g_cars_behind, 0, sizeof g_cars_behind);
+        for (i = 0; i < g_ncars; i++) {
+            race_car *c = g_cars[i];
+            if (c->state == 6)
+                continue;
+            node = c->mirror_node;
+            if (c->dist + 0x29999 > 0x50000)
+                node++;
+            if (node >= g_track.length * 4)
+                node -= g_track.length * 4;
+            c->mirror_node = node;
+            d = node <= ref_node ? ref_node - node : g_track.length * 4 - node + ref_node;
+            if (d < behind_max && d < CARS_BEHIND_MAX)
+                g_cars_behind[d] = 1;
+        }
     }
 }
 
@@ -465,10 +472,15 @@ static void car_draw(race_car *c, int mirror)
     if (z_ < 0x20 || z_ > cull_z || 2 * z_ < iabs(c->seen.x))
         return;
     if (mirror) {
-        int mirror_far_z = g_car_render_dist ? 0xa00 * 3 : 0xa00;
-        if (z_ > 0x2100)
-            return;
-        c->far = z_ > mirror_far_z;
+        if (g_full_mirror) {
+            int far_z = g_car_render_dist ? 0x1900 * 3 : 0x1900;
+            c->far = z_ > far_z && c->slot != 2;
+        } else {
+            int mirror_far_z = g_car_render_dist ? 0xa00 * 3 : 0xa00;
+            if (z_ > 0x2100)
+                return;
+            c->far = z_ > mirror_far_z;
+        }
     } else {
         int far_z = g_car_render_dist ? 0x1900 * 3 : 0x1900;
         c->far = z_ > far_z && c->slot != 2;
@@ -546,10 +558,14 @@ void cars_at_node(int node)
 
 void cars_behind_at(int node)
 {
-    int d = node <= g_camera->node ? g_camera->node - node
-                                   : g_camera->node + g_track.length * 4 - node, i, xy[8];
+    int ref_node = (int)((unsigned)(g_camera->node + 1) & g_track.node_mask);
+    int behind_max = g_full_mirror ? 35 * g_scene_dist + 1 : CARS_BEHIND + 1;
+    int d = node <= ref_node ? ref_node - node
+                             : ref_node + g_track.length * 4 - node, i, xy[8];
 
-    if (d >= CARS_BEHIND || d < 0 || !g_cars_behind[d])
+    if (behind_max > CARS_BEHIND_MAX)
+        behind_max = CARS_BEHIND_MAX;
+    if (d >= behind_max || d < 0 || !g_cars_behind[d])
         return;
     for (i = 0; i < g_car_order_n; i++) {
         race_car *c = g_car_order[i];

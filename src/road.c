@@ -1,9 +1,11 @@
 /* The road near the camera, into the view each frame (NOTES §4.7). */
 #include "road.h"
 #include "exe.h"
+#include "roaddraw.h"
 #include "track.h"
 
 road_state g_road;
+road_state g_road_back;
 
 #define NEAR_PLANE 62259       /* 0xf6aa8, >> the far shift: 30 */
 #define LIMIT_X 5376           /* 0xf6ab0: the near sections held inside these */
@@ -18,6 +20,8 @@ void road_clip_direction(int section)
     if (z <= 0)
         z = (int)-(unsigned)z;
     if (z < 0x1999)
+        g_view.clip_z = 0x1999;
+    else if (g_dash_active && g_view.clip_z < 0)
         g_view.clip_z = 0x1999;
 }
 
@@ -35,6 +39,9 @@ int road_transform(const vec3 *pos, const int m[9], int node)
     road_state *r = &g_road;
     int shift = g_view.far_shift, near = NEAR_PLANE >> shift, n = r->count, i, first;
     vec3 t;
+
+    if (g_cam_rolled && near > 10)
+        near = 10;
 
     r->cam = *pos;
     for (i = 0; i < 9; i++)
@@ -126,18 +133,17 @@ static const unsigned char *placement(int i)
     return g_track.placements + i * 16;
 }
 
-static void add_x(int x, int y, int z)
+static void add_x(road_state *r, int x, int y, int z)
 {
-    vec3 *p = &g_road.xworld[g_road.xfill++];
+    vec3 *p = &r->xworld[r->xfill++];
     p->x = x;
     p->y = y;
     p->z = z;
 }
 
 /* 0x59998: the first placement at or after section s, by halves */
-static void first_object(int s)
+static void first_object(road_state *r, int s)
 {
-    road_state *r = &g_road;
     int t = s * 4, n = g_track.nplacements, lo = 0, hi, mid, v;
     r->xfirst = 0;
     if (rd32(placement(0)) >= 0) {
@@ -169,9 +175,8 @@ static void first_object(int s)
 
 /* an object's corners: four (a board, standing or fallen over), and two more for kind 6;
    kind 1 is a single point */
-static void object_points(int row)
+static void object_points(road_state *r, int row)
 {
-    road_state *r = &g_road;
     const unsigned char *pl = placement(r->xnext), *nd = node_ptr(r->xnode), *k;
     int x, y, z, a, b, c, s, h, along, across, hw;
 
@@ -180,7 +185,7 @@ static void object_points(int row)
     z = rd32(nd + 16) + (int)((unsigned)rd16(pl + 0xe) << 8);
     k = g_track.objects + pl[4] * 16;
     if (k[1] == 1) {
-        add_x(x, y, z);
+        add_x(r, x, y, z);
         r->xcount++;
         return;
     }
@@ -201,10 +206,10 @@ static void object_points(int row)
         along = (fix_cos(a >> 14) >> 8) * (rd32(k + 0xc) >> 8);
         across = (rd32(k + 0xc) >> 8) * (fix_sin(a >> 14) >> 8);
     }
-    add_x(x - c + along, y + h, z - s + across);
-    add_x(x + c + along, y + h, z + s + across);
-    add_x(x + c, y, z + s);
-    add_x(x - c, y, z - s);
+    add_x(r, x - c + along, y + h, z - s + across);
+    add_x(r, x + c + along, y + h, z + s + across);
+    add_x(r, x + c, y, z + s);
+    add_x(r, x - c, y, z - s);
     r->xcount += 4;
     if (k[1] == 6) {
         const vec3 *q = &r->xworld[r->xfill - 2];
@@ -212,24 +217,26 @@ static void object_points(int row)
         a = (a + 0x400000) >> 14;
         c = w * (fix_cos(a) >> 8);
         s = w * (fix_sin(a) >> 8);
-        add_x(qx + c, qy + h, qz + s);
-        add_x(qx + c, qy, qz + s);
+        add_x(r, qx + c, qy + h, qz + s);
+        add_x(r, qx + c, qy, qz + s);
         r->xcount += 2;
     }
 }
 
 /* 0x4f7d4: section sec's points the detail keeps, `rows` rows of it (4, or 1 for the far
    edge), and with `objects` the objects placed on its rows */
-static void section_points(int base, int sec, int rows, int objects)
+static void section_points(road_state *r, int dist, int sec, int rows, int objects)
 {
-    road_state *r = &g_road;
     int row = (int)((unsigned)(sec * 4) & g_track.node_mask), first = r->fill, kind, i, idx;
     const unsigned char *ring = track_section(sec) + 12, *list;
     road_section *e;
 
-    int dist = sec - base;
+    if (r->fill + 44 > ROAD_POINTS)
+        return;
     if (dist > 27)
         dist = 27;
+    if (dist < 0)
+        dist = 0;
     kind = exe_i32(DETAIL_KINDS + node_ptr(row)[7] * 128 + dist * 4);
     list = exe_at(DETAIL_RECORDS + kind * DETAIL_BYTES + 0x18, 1);
     for (i = 0; i < rows; i++, ring += 0x84) {
@@ -252,7 +259,7 @@ static void section_points(int base, int sec, int rows, int objects)
                 r->xnode = -1;
                 break;
             }
-            object_points(row);
+            object_points(r, row);
             r->xsets++;
             if (++r->xnext != g_track.nplacements)
                 r->xnode = rd32(placement(r->xnext));
@@ -283,11 +290,109 @@ void road_gather(int node, int sec, int drawn)
     r->drawn = drawn;
     r->base = base;
     r->fill = r->count = 0;
-    first_object((int)((unsigned)base & g_track.sec_mask));
-    for (i = 0; i < drawn - 1; i++)
-        section_points(base, sec++, 4, 1);
-    section_points(base, sec, 4, 0);
-    section_points(base, sec + 1, 1, 0);
+    first_object(r, (int)((unsigned)base & g_track.sec_mask));
+    for (i = 0; i < drawn - 1; i++, sec++)
+        section_points(r, sec - base, sec, 4, 1);
+    section_points(r, sec - base, sec, 4, 0);
+    section_points(r, sec + 1 - base, sec + 1, 1, 0);
+}
+
+void road_gather_back(int node, int drawn)
+{
+    road_state *r = &g_road_back;
+    int base = node >= 0 ? node / 4 : -(-node / 4), sec_start, k, close_sec;
+
+    if (drawn > BEHIND_SECTIONS_MAX)
+        drawn = BEHIND_SECTIONS_MAX;
+    if (g_track.loop && drawn > g_track.length - 4)
+        drawn = g_track.length - 4;
+    if (!g_track.loop && drawn > base)
+        drawn = base;
+    if (drawn < 0)
+        drawn = 0;
+    sec_start = (int)((unsigned)(base - drawn) & g_track.sec_mask);
+    g_track.last_kinds = sec_start;
+    r->sec_mask = g_track.sec_mask;
+    r->drawn = drawn;
+    r->base = base;
+    r->fill = r->count = 0;
+    first_object(r, sec_start);
+    for (k = drawn; k >= 0; k--) {
+        int sec = (int)((unsigned)(base - k) & g_track.sec_mask);
+        section_points(r, k, sec, 4, (k < drawn || drawn == 0));
+    }
+    if (!g_track.loop) {
+        int total_sec = (short)(g_track.head[6] | g_track.head[7] << 8);
+        close_sec = (base + 1 >= total_sec) ? base : base + 1;
+    } else {
+        close_sec = (int)((unsigned)(base + 1) & g_track.sec_mask);
+    }
+    section_points(r, 0, close_sec, 1, 0);
+}
+
+int road_transform_back(const vec3 *pos, const int m[9], int node)
+{
+    road_state *r = &g_road_back;
+    int shift = g_view.far_shift, near = NEAR_PLANE >> shift, n = r->count, i, near_sec, near_start;
+    vec3 t;
+
+    if (g_cam_rolled && near > 10)
+        near = 10;
+
+    (void)node;
+    r->cam = *pos;
+    for (i = 0; i < 9; i++)
+        r->cam_m[i] = m[i];
+    t.x = (int)-(unsigned)pos->x >> shift;
+    t.y = (int)-(unsigned)pos->y >> shift;
+    t.z = (int)-(unsigned)pos->z >> shift;
+    translate(n, r->world, shift, &t, r->near);
+    if (r->xsets > 0)
+        translate(r->xcount, r->xworld, shift, &t, r->xmoved);
+    for (i = 0; i < n; i++)
+        rotate(&r->near[i], m, &r->view[i]);
+    if (r->xsets > 0)
+        for (i = 0; i < r->xcount; i++)
+            rotate(&r->xmoved[i], m, &r->xview[i]);
+    for (i = 0; i < n; i++)
+        r->near[i] = r->view[i];
+    if (r->drawn > 0) {
+        int base_a = r->sec[(unsigned)r->base & r->sec_mask].a;
+        int prev_a = r->sec[(unsigned)(r->base - 1) & r->sec_mask].a;
+        int z;
+        g_view.clip_x = r->view[prev_a].x - r->view[base_a].x;
+        g_view.clip_y = r->view[prev_a].y - r->view[base_a].y;
+        g_view.clip_z = z = r->view[prev_a].z - r->view[base_a].z;
+        if (z < 0x1999)
+            g_view.clip_z = 0x1999;
+    } else {
+        g_view.clip_x = 0;
+        g_view.clip_y = 0;
+        g_view.clip_z = 0x1999;
+    }
+    near_sec = r->drawn > 3 ? 3 : r->drawn;
+    near_start = r->sec[(unsigned)(r->base - near_sec) & r->sec_mask].a;
+    for (i = 0; i < near_start; i++)
+        if (near * 8 > r->near[i].z)
+            move_to_near(&r->near[i], near * 8);
+    for (i = near_start > 0 ? near_start : 0; i < n; i++) {
+        vec3 *p = &r->near[i];
+        int lim = p->z < 2 * near ? LIMIT_X / 4 : LIMIT_X;
+        if (lim < p->x)
+            p->x = lim;
+        else if (-lim > p->x)
+            p->x = -lim;
+        if (LIMIT_Y < p->y)
+            p->y = LIMIT_Y;
+        else if (-LIMIT_Y > p->y)
+            p->y = -LIMIT_Y;
+        if (near > p->z)
+            move_to_near(p, near);
+    }
+    project_points(n, r->near, r->screen, 16);
+    if (r->xsets > 0)
+        project_points(r->xcount, r->xview, r->xscreen, 16);
+    return near;
 }
 
 void road_refresh(void)
@@ -315,15 +420,27 @@ static void behind_points(int sec)
     r->sec[(unsigned)sec & g_track.sec_mask].behind = (unsigned char)kind;
 }
 
-void road_gather_behind(int node)
+void road_gather_behind(int node, int drawn)
 {
-    int sec = (int)((unsigned)((node + 3) / 4 - 4) & g_track.sec_mask), k;
+    int base = (node + 3) / 4, sec, k;
 
-    if (sec == g_track.last_kinds)
+    if (drawn > BEHIND_SECTIONS_MAX)
+        drawn = BEHIND_SECTIONS_MAX;
+    if (g_track.loop && drawn > g_track.length - 4)
+        drawn = g_track.length - 4;
+    if (!g_track.loop && g_full_mirror && drawn > base)
+        drawn = base;
+    if (drawn < 0)
+        drawn = 0;
+    sec = (int)((unsigned)(base - drawn) & g_track.sec_mask);
+    if (sec == g_track.last_kinds && drawn == g_road.bdrawn)
         return;
     g_track.last_kinds = sec;
+    g_road.bdrawn = drawn;
     g_road.bcount = 0;
-    for (k = 0; k <= 4; k++) {
+    if (drawn == 0)
+        return;
+    for (k = 0; k <= drawn; k++) {
         behind_points(!g_track.loop && sec < 0 ? 0 : sec);
         sec = (int)((unsigned)(sec + 1) & g_track.sec_mask);
     }

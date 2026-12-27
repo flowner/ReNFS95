@@ -18,6 +18,7 @@ extern car_tyres g_car_tyres;
 extern int g_cars_held;
 #define CARS_SEEN 160          /* road nodes from the camera's on (0x14e5d0; up to 4x when scene_dist on) */
 #define CARS_BEHIND 11         /* road nodes back from the camera's (0x14e5c5) */
+#define CARS_BEHIND_MAX 162    /* up to 4x scene_dist + 2 */
 extern int g_car_render_dist;  /* 1: 3x car 3D LOD distance */
 
 extern race_car *g_cars[RACE_CARS_MAX];      /* 0x13c24c: every car of the race */
@@ -36,7 +37,7 @@ extern int g_no_markers;                     /* 0x12d9db: the racers' markers of
 extern int g_car_ticket;                     /* 0xea81c or 0xea820: the police's ticket or
                                                 warning shown (its lights flash) */
 extern unsigned char g_cars_seen[CARS_SEEN];     /* 0x14e5d0 */
-extern unsigned char g_cars_behind[CARS_BEHIND]; /* 0x14e5c5 */
+extern unsigned char g_cars_behind[CARS_BEHIND_MAX]; /* 0x14e5c5 */
 extern const race_camera *g_camera;          /* 0x143df4 */
 extern const int *g_camera_m;                /* 0x143df8: the matrix being drawn with */
 

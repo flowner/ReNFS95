@@ -17,6 +17,8 @@ FILE *file_open(const char *rel);
 int file_path(const char *rel, char *out, size_t size);
 /* the whole file, allocated (free it); 0 if it is not there */
 unsigned char *file_load(const char *rel, long *len);
+/* a port asset: tried in g_data, beside the exe, ../../ from the exe, and CWD */
+unsigned char *file_load_asset(const char *rel, long *len);
 
 /* renfs.cfg in the home folder, the port's own settings ("<name> <number>" a line, '#'
    comments): one read (dflt if it has none), one written in place (the other lines kept);

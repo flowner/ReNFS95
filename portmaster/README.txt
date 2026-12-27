@@ -34,12 +34,16 @@ CONTROLS (gptokeyb default)
 NEW FEATURES
   - Support for the original 1995 The Need for Speed DOS release (TNFS.EXE)
   - New Features submenu (Options -> New Features):
-      * Custom window & fullscreen display resolutions
-      * Hi-Res 3D race rendering (Apply to Game)
-      * Extend Screen / Hor+ widescreen view
+      * Custom window & fullscreen display resolutions with automatic Hi-Res
+        3D race and mirror rendering
+      * Extend Screen / Hor+ widescreen view, including 16:10 & 16:9 widescreen
+        cockpit dashboard overlays with extended live rear-view mirrors
       * 3x Car Render Distance
       * Extended Scene / Road Draw Distance (2x / 3x / 4x)
       * Full Car Physics for opponents, police, and traffic
+      * Render Full Mirror View (full forward/extended draw distance and hi-res)
+      * Keep Dashboard View (stay in cockpit view during crashes, flips, and
+        spins with 360° rotated sky/horizon)
   - Built-in first-run game data importer with automatic extraction of
     a .iso / .bin / .img disc image placed in ports/renfs95/gamedata/
 

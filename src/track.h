@@ -5,7 +5,7 @@
 
 #include "poly.h"
 
-#define TRACK_RING 0x10e00             /* 128 decoded sections of 0x21c bytes */
+#define TRACK_RING 0x21c00             /* 256 decoded sections of 0x21c bytes */
 #define SECTION_BYTES 0x21c
 
 typedef struct {

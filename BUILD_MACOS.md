@@ -43,6 +43,8 @@ cd ~/Games/ReNFS95
 /path/to/build/renfs95
 ```
 
+Widescreen dashboard overlays in `assets/dash/` are found automatically when running `./build/renfs95` from the repository. If you move the `renfs95` binary to another folder, copy `assets/` alongside it.
+
 Or import directly from the command line:
 
 ```sh
@@ -53,12 +55,13 @@ Or import directly from the command line:
 
 - Support for the original 1995 *The Need for Speed* DOS release (`TNFS.EXE`)
 - **New Features** submenu (`Options → New Features`):
-  - Custom window & fullscreen display resolutions
-  - Hi-Res 3D race rendering (`Apply to Game`)
-  - Extend Screen / Hor+ widescreen view
+  - Custom window & fullscreen display resolutions with automatic Hi-Res 3D race and mirror rendering
+  - Extend Screen / Hor+ widescreen view, including 16:10 & 16:9 widescreen cockpit dashboard overlays with extended live rear-view mirrors for all 8 cars
   - 3× Car Render Distance
   - Extended Scene / Road Draw Distance (2× / 3× / 4×)
   - Full Car Physics for opponents, police, and traffic
+  - Render Full Mirror View (full forward/extended draw distance and hi-res rear-view mirror)
+  - Keep Dashboard View (stay in cockpit view during crashes, flips, and spins with 360° rotated sky/horizon)
 - Built-in first-run game data importer (Folder, CD/DVD drive, or `.iso`/`.bin`/`.img` disc image) with progress bar and automatic extraction for PortMaster
 
 ## Notes for macOS

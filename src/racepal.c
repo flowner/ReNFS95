@@ -139,6 +139,19 @@ void pal_remap(unsigned char *bank, const unsigned char *pal)
     map_bank(bank);
 }
 
+void pal_remap_pixels(unsigned char *pix, long n, const unsigned char *pal)
+{
+    long i;
+
+    if (!pix || !pal || n <= 0)
+        return;
+    map_fill(0, 254, pal);
+    g_map[254] = 254;
+    g_map[255] = 255;
+    for (i = 0; i < n; i++)
+        pix[i] = g_map[pix[i]];
+}
+
 void car_pics_remap(unsigned char *bank, const unsigned char *pal, int mark, int lights)
 {
     map_fill(0, 0xfa, pal);

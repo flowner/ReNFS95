@@ -111,11 +111,11 @@ int track_load(const char *name)
     }
     t->loop = rd16(f + 4) != 0;
     t->ring_ahead = 30 * g_scene_dist;
-    t->ring_span = t->ring_ahead + 5;
+    t->ring_span = t->ring_ahead + (g_full_mirror ? 30 * g_scene_dist : 5);
     t->ring_head = t->ring_next = 0;
     memset(t->ring, 0, sizeof t->ring);
     t->last_node = t->last_kinds = -1;
-    if (t->loop && t->length <= 128) {
+    if (t->loop && t->length <= 256) {
         int s;
         for (s = 0; s < t->length; s++)
             load_section(s);
@@ -214,7 +214,7 @@ void track_keep_sections(int section)
 {
     track_state *t = &g_track;
     int d, e;
-    if (t->loop && t->length <= 128)
+    if (t->loop && t->length <= 256)
         return;
     d = fold(t->ring_head - section, t->length);
     e = section - (t->ring_head - t->ring_ahead);

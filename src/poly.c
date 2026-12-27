@@ -2,6 +2,7 @@
    roundings: a multiply rounds by the last bit shifted out, a midpoint truncates toward
    zero. */
 #include "poly.h"
+#include "roaddraw.h"
 
 view3d g_view;
 void (*g_paint)(const raster_tex *t, const int uv[8], const int xy[8]) = raster_quad;
@@ -169,10 +170,16 @@ void quad_view(const raster_tex *t, int ushift, int level, int uindex, int vinde
     vec3 m01, m23, m03, m12, c;
     scr2 s01, s23, s03, s12, sc;
 
-    if (near > p[3]->z && near > p[0]->z)
+    if (g_dash_active) {
+        if (near > p[0]->z && near > p[1]->z && near > p[2]->z && near > p[3]->z)
+            return;
+    } else if (near > p[3]->z && near > p[0]->z)
         return;
     far = level < 3 ? cut_view[level] >> g_view.far_shift : 0;
-    if ((far > p[1]->z || far > p[2]->z) && level < g_view.max_level) {
+    if ((g_dash_active
+             ? (far > p[0]->z || far > p[1]->z || far > p[2]->z || far > p[3]->z)
+             : (far > p[1]->z || far > p[2]->z))
+        && level < g_view.max_level) {
         m01 = mid(p[0], p[1]);
         project_near(&m01, near, &s01);
         m23 = mid(p[2], p[3]);
@@ -185,7 +192,7 @@ void quad_view(const raster_tex *t, int ushift, int level, int uindex, int vinde
               p[0], &m01, &c, &m03, s[0], s01, sc, s03, near);
         child(quad_view, t, ushift + 1, level + 1, 2 * uindex + 1, 2 * vindex,
               &m03, &c, &m23, p[3], s03, sc, s23, s[3], near);
-        if (m23.z < near && near > m01.z)
+        if (!g_dash_active && m23.z < near && near > m01.z)
             return;
         m12 = mid(p[1], p[2]);
         project_near(&m12, near, &s12);
@@ -230,5 +237,41 @@ void quad_mirror(const raster_tex *t, int ushift, int level, int uindex, int vin
         child(quad_mirror, t, ushift + 1, level + 1, 2 * uindex, 2 * vindex,
               &m30, &c, &m23, p[3], s30, sc, s23, s[3], near);
     } else
+        corners(t, ushift, level, uindex, vindex, s);
+}
+
+/* full-detail backward view: cut with cut_view thresholds while the near side (P0, P3)
+   is close enough; the far side (P1, P2) drawn first. Clips off-screen leaves. */
+void quad_view_back(const raster_tex *t, int ushift, int level, int uindex, int vindex,
+                    const vec3 *const p[4], const scr2 s[4], int near)
+{
+    int far;
+    vec3 m01, m23, m03, m12, c;
+    scr2 s01, s23, s03, s12, sc;
+
+    if (near > p[0]->z && near > p[1]->z && near > p[2]->z && near > p[3]->z)
+        return;
+    far = level < 3 ? cut_view[level] >> g_view.far_shift : 0;
+    if ((far > p[0]->z || far > p[1]->z || far > p[2]->z || far > p[3]->z)
+        && level < g_view.max_level) {
+        m01 = mid(p[0], p[1]);
+        project_near(&m01, near, &s01);
+        m23 = mid(p[2], p[3]);
+        project_near(&m23, near, &s23);
+        m12 = mid(p[1], p[2]);
+        project_near(&m12, near, &s12);
+        c = mid(&m23, &m01);
+        project_near(&c, near, &sc);
+        child(quad_view_back, t, ushift + 1, level + 1, 2 * uindex, 2 * vindex + 1,
+              &m01, p[1], &m12, &c, s01, s[1], s12, sc, near);
+        child(quad_view_back, t, ushift + 1, level + 1, 2 * uindex, 2 * vindex,
+              &c, &m12, p[2], &m23, sc, s12, s[2], s23, near);
+        m03 = mid(p[0], p[3]);
+        project_near(&m03, near, &s03);
+        child(quad_view_back, t, ushift + 1, level + 1, 2 * uindex + 1, 2 * vindex + 1,
+              p[0], &m01, &c, &m03, s[0], s01, sc, s03, near);
+        child(quad_view_back, t, ushift + 1, level + 1, 2 * uindex + 1, 2 * vindex,
+              &m03, &c, &m23, p[3], s03, sc, s23, s[3], near);
+    } else if (!(raster_outcode(4, &s[0].x) & 7))
         corners(t, ushift, level, uindex, vindex, s);
 }

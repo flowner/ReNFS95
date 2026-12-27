@@ -250,9 +250,13 @@ int hud_load(void)
     g_hud_view.w = H(320, 640);            /* 0x143e30, 0x143e34 */
     g_hud_view.h = H(200, 480);
     g_hud_view.pix = calloc((size_t)(g_hud_view.w * g_hud_view.h), 1);
-    g_hud_mirror.w = g_dash.place[1][0] - g_dash.place[0][0] + 1;
-    g_hud_mirror.h = g_dash.place[1][1] - g_dash.place[0][1] + 1;
-    g_hud_mirror.pix = calloc((size_t)(g_hud_mirror.w * g_hud_mirror.h), 1);
+    {
+        int max_ext = g_dash.wide_16x9.mirror_ext_w > g_dash.wide_16x10.mirror_ext_w
+                      ? g_dash.wide_16x9.mirror_ext_w : g_dash.wide_16x10.mirror_ext_w;
+        g_hud_mirror.w = g_dash.place[1][0] - g_dash.place[0][0] + 1;
+        g_hud_mirror.h = g_dash.place[1][1] - g_dash.place[0][1] + 1;
+        g_hud_mirror.pix = calloc((size_t)((g_hud_mirror.w + max_ext) * g_hud_mirror.h), 1);
+    }
     g_hud_map.w = H(0x3a, 0x74);
     g_hud_map.h = H(0x36, 0x8e);
     g_hud_map.pix = calloc((size_t)(g_hud_map.w * g_hud_map.h), 1);

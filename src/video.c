@@ -29,6 +29,16 @@ static int g_hires_active;
 static int g_hires_rs = 1;
 static int g_hires_log_w = 640;
 static int g_hires_side_y0 = 32, g_hires_side_y1 = 480;
+static const unsigned char *g_hires_dash_left;
+static const unsigned char *g_hires_dash_right;
+static int g_hires_dash_pad_l;
+static int g_hires_dash_pad_r;
+static const unsigned char *g_hires_mirror_pix;
+static int g_hires_mirror_w;
+static int g_hires_mirror_h;
+static int g_hires_mirror_x0;
+static int g_hires_mirror_y0;
+static int g_hires_mirror_rs = 1;
 static unsigned char *g_hires_fb;
 static unsigned char g_hires_mask[FB_MAX_W * FB_MAX_H];
 static unsigned char g_dac[768];        /* 6 bits a channel, as the card's */
@@ -69,7 +79,7 @@ static void mouse_clamp(void)
 }
 static int g_mouse_rel;
 static const unsigned char *g_cursor;
-static int g_cursor_w, g_cursor_h, g_cursor_on;
+static int g_cursor_w, g_cursor_h, g_cursor_on, g_cursor_hide_os;
 
 void (*g_retrace_hook)(void);
 
@@ -432,6 +442,16 @@ void video_hires_set(int rs, int log_w, int enable)
     g_hires_active = 0;
     g_hires_rs = 1;
     g_hires_log_w = 640;
+    g_hires_dash_left = 0;
+    g_hires_dash_right = 0;
+    g_hires_dash_pad_l = 0;
+    g_hires_dash_pad_r = 0;
+    g_hires_mirror_pix = 0;
+    g_hires_mirror_w = 0;
+    g_hires_mirror_h = 0;
+    g_hires_mirror_x0 = 0;
+    g_hires_mirror_y0 = 0;
+    g_hires_mirror_rs = 1;
     memset(g_hires_mask, 0, sizeof g_hires_mask);
     if (enable) {
         g_hires_fb = calloc((size_t)(log_w * rs) * (480 * rs), 1);
@@ -455,6 +475,24 @@ void video_hires_set_sides(int y0, int y1)
 {
     g_hires_side_y0 = y0;
     g_hires_side_y1 = y1;
+}
+
+void video_hires_set_dash(const unsigned char *left, int pad_l, const unsigned char *right, int pad_r)
+{
+    g_hires_dash_left = left;
+    g_hires_dash_pad_l = pad_l;
+    g_hires_dash_right = right;
+    g_hires_dash_pad_r = pad_r;
+}
+
+void video_hires_set_mirror(const unsigned char *pix, int w, int h, int x0, int y0, int rs)
+{
+    g_hires_mirror_pix = pix;
+    g_hires_mirror_w = w;
+    g_hires_mirror_h = h;
+    g_hires_mirror_x0 = x0;
+    g_hires_mirror_y0 = y0;
+    g_hires_mirror_rs = rs > 0 ? rs : 1;
 }
 
 int video_hires_active(void)
@@ -539,7 +577,22 @@ static void write_shot(void)
             for (int lx = 0; lx < lw; lx++) {
                 int in_center = (lx >= pad_l && lx < pad_l + 640);
                 int cx640 = lx - pad_l;
-                int use_3d = in_center ? mask_row[cx640] : side_3d;
+                int use_dash_wing = (!in_center && g_hires_dash_left && g_hires_dash_right
+                                     && g_hires_dash_pad_l == pad_l
+                                     && g_hires_dash_pad_r == (lw - 640 - pad_l));
+                unsigned char wing_v = 0;
+                int use_3d;
+                if (in_center) {
+                    use_3d = mask_row[cx640];
+                } else if (use_dash_wing) {
+                    if (lx < pad_l)
+                        wing_v = g_hires_dash_left[(long)ly * g_hires_dash_pad_l + lx];
+                    else
+                        wing_v = g_hires_dash_right[(long)ly * g_hires_dash_pad_r + (lx - pad_l - 640)];
+                    use_3d = (wing_v == 255);
+                } else {
+                    use_3d = side_3d;
+                }
                 if (use_3d) {
                     for (int k = 0; k < rs; k++) {
                         int ox = lx * rs + k;
@@ -553,7 +606,49 @@ static void write_shot(void)
                         fwrite(px, 1, 3, f);
                     }
                 } else {
-                    unsigned c = in_center ? g_rgb[fb_row[cx640]] : 0xff000000u;
+                    unsigned c;
+                    int m_hi = 0, mx = 0, my = ly - g_hires_mirror_y0;
+                    if (g_hires_mirror_pix && g_hires_mirror_rs == rs && rs > 1) {
+                        if (in_center) {
+                            mx = cx640 - g_hires_mirror_x0;
+                            m_hi = (mx >= 0 && mx < g_hires_mirror_w
+                                    && my >= 0 && my < g_hires_mirror_h);
+                        } else if (use_dash_wing && wing_v == 254) {
+                            mx = (640 - g_hires_mirror_x0) + (lx - pad_l - 640);
+                            m_hi = (mx >= 0 && mx < g_hires_mirror_w
+                                    && my >= 0 && my < g_hires_mirror_h);
+                        }
+                    }
+                    if (m_hi) {
+                        int my_hi = my * rs + (y % rs);
+                        int stride = g_hires_mirror_w * rs;
+                        for (int k = 0; k < rs; k++) {
+                            int ox = lx * rs + k;
+                            int cx = ox / rs - (g_mouse_x + pad_l), cy = ly - g_mouse_y;
+                            unsigned char v = g_hires_mirror_pix[(long)my_hi * stride + mx * rs + k];
+                            if (g_cursor && g_cursor_on && cx >= 0 && cy >= 0 && cx < g_cursor_w &&
+                                cy < g_cursor_h && g_cursor[cy * g_cursor_w + cx] != 255)
+                                v = g_cursor[cy * g_cursor_w + cx];
+                            c = g_rgb[v];
+                            unsigned char px[3] = { (unsigned char)(c >> 16), (unsigned char)(c >> 8), (unsigned char)c };
+                            fwrite(px, 1, 3, f);
+                        }
+                        continue;
+                    }
+                    if (in_center) {
+                        c = g_rgb[fb_row[cx640]];
+                    } else if (use_dash_wing && wing_v == 254) {
+                        mx = (640 - g_hires_mirror_x0) + (lx - pad_l - 640);
+                        if (g_hires_mirror_pix && mx >= 0 && mx < g_hires_mirror_w
+                            && my >= 0 && my < g_hires_mirror_h)
+                            c = g_rgb[g_hires_mirror_pix[(long)my * g_hires_mirror_w + mx]];
+                        else
+                            c = 0xff000000u;
+                    } else if (use_dash_wing) {
+                        c = g_rgb[wing_v];
+                    } else {
+                        c = 0xff000000u;
+                    }
                     int cx = lx - (g_mouse_x + pad_l), cy = ly - g_mouse_y;
                     if (g_cursor && g_cursor_on && cx >= 0 && cy >= 0 && cx < g_cursor_w &&
                         cy < g_cursor_h && g_cursor[cy * g_cursor_w + cx] != 255)
@@ -723,14 +818,62 @@ void video_retrace(void)
                 for (int lx = 0; lx < lw; lx++) {
                     int in_center = (lx >= pad_l && lx < pad_l + 640);
                     int cx640 = lx - pad_l;
-                    int use_3d = in_center ? mask_row[cx640] : side_3d;
+                    int use_dash_wing = (!in_center && g_hires_dash_left && g_hires_dash_right
+                                         && g_hires_dash_pad_l == pad_l
+                                         && g_hires_dash_pad_r == (lw - 640 - pad_l));
+                    unsigned char wing_v = 0;
+                    int use_3d;
+                    if (in_center) {
+                        use_3d = mask_row[cx640];
+                    } else if (use_dash_wing) {
+                        if (lx < pad_l)
+                            wing_v = g_hires_dash_left[(long)ly * g_hires_dash_pad_l + lx];
+                        else
+                            wing_v = g_hires_dash_right[(long)ly * g_hires_dash_pad_r + (lx - pad_l - 640)];
+                        use_3d = (wing_v == 255);
+                    } else {
+                        use_3d = side_3d;
+                    }
                     if (use_3d) {
                         for (int k = 0; k < rs; k++)
                             dst[lx * rs + k] = g_rgb[hi_row[lx * rs + k]];
                     } else {
-                        unsigned c = in_center ? g_rgb[fb_row[cx640]] : 0xff000000u;
-                        for (int k = 0; k < rs; k++)
-                            dst[lx * rs + k] = c;
+                        unsigned c;
+                        int m_hi = 0, mx = 0, my = ly - g_hires_mirror_y0;
+                        if (g_hires_mirror_pix && g_hires_mirror_rs == rs && rs > 1) {
+                            if (in_center) {
+                                mx = cx640 - g_hires_mirror_x0;
+                                m_hi = (mx >= 0 && mx < g_hires_mirror_w
+                                        && my >= 0 && my < g_hires_mirror_h);
+                            } else if (use_dash_wing && wing_v == 254) {
+                                mx = (640 - g_hires_mirror_x0) + (lx - pad_l - 640);
+                                m_hi = (mx >= 0 && mx < g_hires_mirror_w
+                                        && my >= 0 && my < g_hires_mirror_h);
+                            }
+                        }
+                        if (m_hi) {
+                            int my_hi = my * rs + (y % rs);
+                            int stride = g_hires_mirror_w * rs;
+                            for (int k = 0; k < rs; k++)
+                                dst[lx * rs + k] = g_rgb[g_hires_mirror_pix[(long)my_hi * stride + mx * rs + k]];
+                        } else {
+                            if (in_center) {
+                                c = g_rgb[fb_row[cx640]];
+                            } else if (use_dash_wing && wing_v == 254) {
+                                mx = (640 - g_hires_mirror_x0) + (lx - pad_l - 640);
+                                if (g_hires_mirror_pix && mx >= 0 && mx < g_hires_mirror_w
+                                    && my >= 0 && my < g_hires_mirror_h)
+                                    c = g_rgb[g_hires_mirror_pix[(long)my * g_hires_mirror_w + mx]];
+                                else
+                                    c = 0xff000000u;
+                            } else if (use_dash_wing) {
+                                c = g_rgb[wing_v];
+                            } else {
+                                c = 0xff000000u;
+                            }
+                            for (int k = 0; k < rs; k++)
+                                dst[lx * rs + k] = c;
+                        }
                     }
                 }
             }
@@ -954,6 +1097,8 @@ void mouse_relative(int on)
         SDL_SetHint("SDL_MOUSE_RELATIVE_SCALING", "0");
 #endif
         SDL_SetRelativeMouseMode(on ? SDL_TRUE : SDL_FALSE);
+        if (!on)
+            SDL_ShowCursor((g_cursor_on || g_cursor_hide_os) ? SDL_DISABLE : SDL_ENABLE);
     }
 }
 
@@ -1108,5 +1253,12 @@ void mouse_show(int on)
 {
     g_cursor_on = on;
     if (!g_shot)
-        SDL_ShowCursor(on ? SDL_DISABLE : SDL_ENABLE);
+        SDL_ShowCursor((on || g_cursor_hide_os) ? SDL_DISABLE : SDL_ENABLE);
+}
+
+void mouse_hide_os(int hide)
+{
+    g_cursor_hide_os = hide;
+    if (!g_shot)
+        SDL_ShowCursor((g_cursor_on || g_cursor_hide_os) ? SDL_DISABLE : SDL_ENABLE);
 }

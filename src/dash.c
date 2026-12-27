@@ -173,6 +173,72 @@ static int dash_places(const char *car, int number, int hires)
     return 1;
 }
 
+static unsigned u16(const unsigned char *p)
+{
+    return (unsigned)(p[0] | p[1] << 8);
+}
+
+static void load_wide_dash(dash_wide *out, const char *car, const char *aspect)
+{
+    char path[96], car_up[32];
+    unsigned char *raw;
+    long len = 0;
+    int w, h, pad_l, pad_r, max_win_y, mirror_ext_w, i;
+    long sz_l, sz_r;
+
+    for (i = 0; car[i] && i < (int)sizeof car_up - 1; i++)
+        car_up[i] = (car[i] >= 'a' && car[i] <= 'z') ? (char)(car[i] - 32) : car[i];
+    car_up[i] = 0;
+
+    snprintf(path, sizeof path, "SIMDATA/DASH/%s_%s.wdsh", car_up, aspect);
+    raw = file_load_asset(path, &len);
+    if (!raw) {
+        snprintf(path, sizeof path, "assets/dash/%s_%s.wdsh", car_up, aspect);
+        raw = file_load_asset(path, &len);
+    }
+    if (!raw)
+        return;
+    if (len < 16 || memcmp(raw, "WDSH", 4) != 0) {
+        free(raw);
+        return;
+    }
+    w = (int)u16(raw + 4);
+    h = (int)u16(raw + 6);
+    pad_l = (int)u16(raw + 8);
+    pad_r = (int)u16(raw + 10);
+    max_win_y = (int)u16(raw + 12);
+    mirror_ext_w = (int)u16(raw + 14);
+    if (mirror_ext_w < 0)
+        mirror_ext_w = 0;
+    if (mirror_ext_w > pad_r)
+        mirror_ext_w = pad_r;
+    sz_l = (long)pad_l * h;
+    sz_r = (long)pad_r * h;
+    if (h != 480 || pad_l <= 0 || pad_r <= 0 || pad_l + 640 + pad_r != w
+        || len < 16 + sz_l + sz_r) {
+        free(raw);
+        return;
+    }
+    out->left = malloc((size_t)sz_l);
+    out->right = malloc((size_t)sz_r);
+    if (!out->left || !out->right) {
+        free(out->left);
+        free(out->right);
+        out->left = out->right = 0;
+        free(raw);
+        return;
+    }
+    memcpy(out->left, raw + 16, (size_t)sz_l);
+    memcpy(out->right, raw + 16 + sz_l, (size_t)sz_r);
+    out->w = w;
+    out->h = h;
+    out->pad_l = pad_l;
+    out->pad_r = pad_r;
+    out->max_win_y = max_win_y > 0 && max_win_y <= 480 ? max_win_y : 480;
+    out->mirror_ext_w = mirror_ext_w;
+    free(raw);
+}
+
 int dash_load(const char *car, int number, int hires)
 {
     char path[64];
@@ -205,6 +271,10 @@ int dash_load(const char *car, int number, int hires)
         dash_free();
         return 0;
     }
+    if (hires) {
+        load_wide_dash(&g_dash.wide_16x10, car, "16x10");
+        load_wide_dash(&g_dash.wide_16x9, car, "16x9");
+    }
     return 1;
 }
 
@@ -212,12 +282,30 @@ void dash_free(void)
 {
     fsh_free(&g_dash.file);
     free(g_dash.fmm);
+    free(g_dash.wide_16x10.left);
+    free(g_dash.wide_16x10.right);
+    free(g_dash.wide_16x9.left);
+    free(g_dash.wide_16x9.right);
     memset(&g_dash, 0, sizeof g_dash);
 }
 
 void dash_queue_colours(void)
 {
     pal_queue_piece(0, 0x30, g_dash.pal);
+}
+
+static void remap_wide(dash_wide *wd)
+{
+    if (!wd->left || !wd->right || !g_dash.pal)
+        return;
+    pal_remap_pixels(wd->left, (long)wd->pad_l * wd->h, g_dash.pal);
+    pal_remap_pixels(wd->right, (long)wd->pad_r * wd->h, g_dash.pal);
+}
+
+void dash_remap_wide(void)
+{
+    remap_wide(&g_dash.wide_16x10);
+    remap_wide(&g_dash.wide_16x9);
 }
 
 void cockpit_queue_colours(void)

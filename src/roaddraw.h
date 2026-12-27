@@ -38,6 +38,12 @@ extern int g_road_mirror;
 
 /* scene draw distance multiplier: 1 (off), 2 (2x), 3 (3x), 4 (4x) */
 extern int g_scene_dist;
+/* 1: render mirror view at full forward distance */
+extern int g_full_mirror;
+/* 1: rendering keep_dash dashboard view (mode 0) */
+extern int g_dash_active;
+/* 1: keep_dash dashboard camera is rolled past ~17 degrees */
+extern int g_cam_rolled;
 
 /* a family shape as a picture to paint with */
 void shape_tex(const unsigned char *shape, raster_tex *t);
@@ -71,5 +77,7 @@ void road_draw(int drawn, int node, int near, const road_window *win);
    road_gather_behind took, the camera at road node `node`, each section's quads the last
    first, with draw_quad's cutter */
 void road_draw_behind(int drawn, int node, int near, const road_window *win);
+/* full-detail road behind the camera (4 rows/sec, objects, walls, sharp textures, cars) */
+void road_draw_back(int node, int near_z, const road_window *win, int include_base);
 
 #endif

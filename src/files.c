@@ -181,9 +181,9 @@ FILE *file_open(const char *rel)
     return fopen(path, "rb");
 }
 
-unsigned char *file_load(const char *rel, long *len)
+static unsigned char *load_path(const char *path, long *len)
 {
-    FILE *f = file_open(rel);
+    FILE *f = fopen(path, "rb");
     unsigned char *d;
     long n;
     if (!f)
@@ -203,6 +203,42 @@ unsigned char *file_load(const char *rel, long *len)
             *len = n;
     }
     return d;
+}
+
+unsigned char *file_load(const char *rel, long *len)
+{
+    char path[1024];
+    if (!resolve(g_data, rel, path, sizeof path))
+        return 0;
+    return load_path(path, len);
+}
+
+unsigned char *file_load_asset(const char *rel, long *len)
+{
+    unsigned char *d;
+    char *base;
+    char path[1024];
+
+    if ((d = file_load(rel, len)))
+        return d;
+    base = SDL_GetBasePath();
+    if (base) {
+        size_t blen = strlen(base);
+        while (blen > 1 && (base[blen - 1] == '/' || base[blen - 1] == '\\'))
+            base[--blen] = 0;
+        snprintf(path, sizeof path, "%s/%s", base, rel);
+        if ((d = load_path(path, len))) {
+            SDL_free(base);
+            return d;
+        }
+        snprintf(path, sizeof path, "%s/../../%s", base, rel);
+        if ((d = load_path(path, len))) {
+            SDL_free(base);
+            return d;
+        }
+        SDL_free(base);
+    }
+    return load_path(rel, len);
 }
 
 static void cfg_path(char *path, size_t n)
@@ -275,12 +311,9 @@ void files_cfg_init(void)
               "smooth 1\n"
               "# fullscreen 1: the whole screen; 0: a window (Alt+Enter switches)\n"
               "fullscreen 0\n"
-              "# width, height: window or fullscreen display resolution (0 = default / original)\n"
+              "# width, height: window or fullscreen display resolution (0 = original; non-zero also scales 3D race view)\n"
               "width 0\n"
               "height 0\n"
-              "# hires_game 1: render the 3D race view at higher scale matching the resolution;\n"
-              "# 0: original 640x480\n"
-              "hires_game 0\n"
               "# extend_screen 1: fill empty bottom space in outside-car view and extend\n"
               "# widescreen horizontally (Hor+); 0: original 4:3 framed view\n"
               "extend_screen 0\n"
@@ -291,6 +324,10 @@ void files_cfg_init(void)
               "# other_car_physics 1: drive opponents, police and traffic with the player's\n"
               "# full car physics; 0: original computer driving\n"
               "other_car_physics 0\n"
+              "# full_mirror 1: render rear-view mirror at full forward distance; 0: original\n"
+              "full_mirror 0\n"
+              "# keep_dash 1: keep dashboard view when crashing/turning (enables full_mirror)\n"
+              "keep_dash 0\n"
               "# forcefeedback 0..100: the strength of a pad's rumble and a wheel's\n"
               "# force feedback; 0 none\n"
               "forcefeedback 100\n", f);

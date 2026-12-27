@@ -192,7 +192,7 @@ static int desired_hires_scale(void)
 {
     int rw, rh, full;
 
-    if (!g_view_res || !files_cfg_get("hires_game", 0) || g_view_detail != 0 || g_rkeys.window != 0)
+    if (!g_view_res || g_view_detail != 0 || g_rkeys.window != 0)
         return 1;
     video_get_resolution(&rw, &rh, &full);
     if (rw <= 0 || rh <= 0)
@@ -218,22 +218,156 @@ static int desired_extend_w(int seat, int full_out)
     return ew;
 }
 
+static const dash_wide *desired_seat_wide(void)
+{
+    int rw, rh, full, ew;
+
+    if (!files_cfg_get("extend_screen", 0) || !g_view_res || g_view_detail != 0 || g_rkeys.window != 0)
+        return 0;
+    video_get_resolution(&rw, &rh, &full);
+    if (rw <= 0 || rh <= 0 || rw * 3 <= rh * 4)
+        return 0;
+    ew = ((480 * rw / rh) + 1) & ~1;
+    if (ew < 811) {
+        if (g_dash.wide_16x10.left && g_dash.wide_16x10.right)
+            return &g_dash.wide_16x10;
+        if (g_dash.wide_16x9.left && g_dash.wide_16x9.right)
+            return &g_dash.wide_16x9;
+    } else {
+        if (g_dash.wide_16x9.left && g_dash.wide_16x9.right)
+            return &g_dash.wide_16x9;
+        if (g_dash.wide_16x10.left && g_dash.wide_16x10.right)
+            return &g_dash.wide_16x10;
+    }
+    return 0;
+}
+
+static int cam_pitch_abs(const race_camera *cam)
+{
+    int p = cam->pitch & 0xffffff;
+
+    if (p > 0x800000)
+        p -= 0x1000000;
+    return p < 0 ? -p : p;
+}
+
+static int cam_road_yaw_diff(const race_camera *cam)
+{
+    int h = (int)((unsigned)(node_i32(cam->node, 0x16) >> 16) << 10);
+    int yaw = cam->yaw;
+    int d;
+
+    if (cam_pitch_abs(cam) > 0x400000)
+        yaw ^= 0x800000;
+    d = (yaw - h) & 0xffffff;
+    if (d > 0x800000)
+        d -= 0x1000000;
+    return d < 0 ? -d : d;
+}
+
+static int cam_roll_abs(const race_camera *cam)
+{
+    int r = cam->roll & 0xffffff;
+
+    if (r > 0x800000)
+        r -= 0x1000000;
+    return r < 0 ? -r : r;
+}
+
+static void mirror_flip_buf(unsigned char *pix, int w, int h)
+{
+    int y, i;
+
+    for (y = 0; y < h; y++) {
+        unsigned char *r = pix + (long)y * w, t;
+        for (i = 0; i < w / 2; i++) {
+            t = r[i];
+            r[i] = r[w - 1 - i];
+            r[w - 1 - i] = t;
+        }
+    }
+}
+
 /* the mirror's view into its picture (0x5be3e ..): the road behind and its cars, turned
    round left for right */
-static void draw_mirror(race_camera *cam, const int *m)
+static void draw_mirror(race_camera *cam, const int *m, int mirror_ext_w, int mirror_rs,
+                        unsigned char *hi_buf)
 {
     const int *mm = view_select(cam, 1);
     const view_window *w = g_view_now->win;
+    int orig_mw = g_dash.place[1][0] - g_dash.place[0][0] + 1;
+    int orig_mh = g_dash.place[1][1] - g_dash.place[0][1] + 1;
+    int log_mw = orig_mw + mirror_ext_w;
+    int use_hi = (mirror_rs > 1 && hi_buf != 0);
+    int rw = use_hi ? log_mw * mirror_rs : log_mw;
+    int rh = use_hi ? orig_mh * mirror_rs : orig_mh;
     road_window win = { w->x, w->y, w->cw, w->ch };
     int near;
 
+    g_hud_mirror.w = log_mw;
+    if (use_hi) {
+        view_window w_m = *w;
+        w_m.x *= mirror_rs;
+        w_m.y *= mirror_rs;
+        w_m.w *= mirror_rs;
+        w_m.h *= mirror_rs;
+        w_m.dy *= mirror_rs;
+        w_m.dx = (w->dx + mirror_ext_w / 2) * mirror_rs;
+        w_m.cw = rw;
+        w_m.ch = rh;
+        g_rs = mirror_rs;
+        view_hires_setup(g_view_now, &w_m);
+        win.x = 0;
+        win.y = 0;
+        win.w = rw;
+        win.h = rh;
+    } else if (mirror_ext_w > 0) {
+        view_window w_m = *w;
+        w_m.cw = log_mw;
+        w_m.dx = w->dx + mirror_ext_w / 2;
+        view_hires_setup(g_view_now, &w_m);
+        win.w = log_mw;
+    }
     g_camera_m = mm;
-    near = road_transform_behind(&cam->pos, mm);
-    raster_window(g_hud_mirror.pix, g_hud_mirror.w, 0, 0, g_hud_mirror.w, g_hud_mirror.h);
-    sky_behind(cam->yaw, cam->pitch, cam->node, g_view_now->lens_h, w->dy, g_hud_mirror.w,
-               g_hud_mirror.h);
-    road_draw_behind(MIRROR_SECTIONS, cam->node, near, &win);
-    hud_mirror_flip();
+    raster_window(use_hi ? hi_buf : g_hud_mirror.pix, rw, 0, 0, rw, rh);
+    sky_behind(cam->yaw, cam->pitch, cam->node, g_view_now->lens_h * (use_hi ? mirror_rs : 1),
+               w->dy * (use_hi ? mirror_rs : 1), rw, rh);
+    if (g_full_mirror) {
+        int saved_mirror = g_road_mirror;
+        int yaw_off = cam->mode == 0 ? cam_road_yaw_diff(cam) : 0;
+
+        g_road_mirror = 0;
+        if (yaw_off <= 0x400000) {
+            if (yaw_off >= 0x080000) {
+                near = road_transform(&cam->pos, mm, cam->node);
+                road_objects_start();
+                road_draw(g_road.drawn, cam->node, near, &win);
+            }
+            near = road_transform_back(&cam->pos, mm, cam->node);
+            road_draw_back(cam->node, near, &win, 1);
+        } else {
+            if (yaw_off <= 0x780000) {
+                near = road_transform_back(&cam->pos, mm, cam->node);
+                road_draw_back(cam->node, near, &win, 0);
+            }
+            near = road_transform(&cam->pos, mm, cam->node);
+            road_objects_start();
+            road_draw(g_road.drawn, cam->node, near, &win);
+        }
+        g_road_mirror = saved_mirror;
+    } else {
+        near = road_transform_behind(&cam->pos, mm);
+        road_draw_behind(g_road.bdrawn, cam->node, near, &win);
+    }
+    if (use_hi) {
+        mirror_flip_buf(hi_buf, rw, rh);
+        g_rs = 1;
+        view_setup(&g_view_mirror, g_view_mirror.mode);
+    } else {
+        hud_mirror_flip();
+        if (mirror_ext_w > 0)
+            view_setup(&g_view_mirror, g_view_mirror.mode);
+    }
     view_select(cam, 0);
     g_camera_m = m;
 }
@@ -470,6 +604,8 @@ int race_run(void)
         int sd = files_cfg_get("scene_dist", 0);
         g_scene_dist = (sd >= 1 && sd <= 3) ? sd + 1 : 1;
     }
+    g_keep_dash = files_cfg_get("keep_dash", 0) != 0;
+    g_full_mirror = (files_cfg_get("full_mirror", 0) != 0) || g_keep_dash;
     if (g_replay.from_menu)
         g_other_physics = replay_has_other_physics();
     else
@@ -564,6 +700,7 @@ int race_run(void)
         return 0;
     /* (0x5ba1c: at 640x480 the menus' mode kept) */
     video_mode(H(320, 640), H(200, 480));
+    mouse_hide_os(1);
     pal_apply_pieces();
     race_colours(marks, ncars, type);
     needle_colours(cars[0].number);     /* (0x8a390, in race_colours) */
@@ -571,6 +708,7 @@ int race_run(void)
        then the cars' pictures; in these races one racer against the player with the police
        on (0x12da30 = 1, 0x12da34), the chase of 0x6577c */
     pal_remap(g_dash.file.d, g_dash.pal);
+    dash_remap_wide();
     pal_tint(0, 0x100, g_dash.pal);
     cars_remap(list, ncars, marks, chase);
     hud_colours();             /* 0x55abc: the HUD's colours, then the shade table */
@@ -656,6 +794,18 @@ int race_run(void)
     if (g_other_physics)
         for (i = 1; i < field; i++)
             drive_other_sync(&cars[i]);
+    int mirror_hi_cap = 0;
+    unsigned char *mirror_hi_pix = 0;
+    {
+        int max_ext = g_dash.wide_16x9.mirror_ext_w > g_dash.wide_16x10.mirror_ext_w
+                      ? g_dash.wide_16x9.mirror_ext_w : g_dash.wide_16x10.mirror_ext_w;
+        int omw = g_dash.place[1][0] - g_dash.place[0][0] + 1;
+        int omh = g_dash.place[1][1] - g_dash.place[0][1] + 1;
+        if (omw > 0 && omh > 0) {
+            mirror_hi_cap = (omw + max_ext) * RS_MAX * (omh * RS_MAX);
+            mirror_hi_pix = calloc((size_t)mirror_hi_cap, 1);
+        }
+    }
     g_camera = &cam;
     g_road_paint.cars = cars_at_node;
     g_road_paint.cars_behind = cars_behind_at;
@@ -791,8 +941,12 @@ int race_run(void)
         }
         /* (the road behind for the mirror: 0x50070's end, when the camera's node changed
            or an object was knocked over: 0x5004c sets the camera's flag) */
-        if (cam.flags || g_track.last_kinds < 0)
-            road_gather_behind(cam.node);
+        if (g_full_mirror) {
+            if (g_track.last_kinds < 0 || g_road_back.base != quarter(cam.node))
+                road_gather_back(cam.node, g_rkeys.drawn * g_scene_dist);
+        } else if (cam.flags || g_track.last_kinds < 0) {
+            road_gather_behind(cam.node, MIRROR_SECTIONS);
+        }
         cam.flags = 0;
 
         cars_list();           /* (the race's step does this) */
@@ -815,15 +969,25 @@ int race_run(void)
         int full_out = (!seat_now && cam.ahead->current == cam.ahead->layout);
         int extend_on = files_cfg_get("extend_screen", 0) && g_view_res && g_view_detail == 0
                         && g_rkeys.window == 0 && full_out;
+        const dash_wide *seat_wide = seat_now ? desired_seat_wide() : 0;
         int active_rs = desired_hires_scale();
-        int active_lw = extend_on ? desired_extend_w(seat_now, full_out) : 640;
-        int use_comp = (active_rs > 1) || extend_on;
+        int active_lw = extend_on ? desired_extend_w(seat_now, full_out)
+                                  : (seat_wide ? seat_wide->w : 640);
+        int use_comp = (active_rs > 1) || extend_on || (seat_wide != 0);
         int ext_bottom = extend_on
                          ? ((g_drive.state == 1 && g_drive.viewed == g_player && !g_hud.stopped) ? 480 : 448)
                          : 0;
         video_hires_set(use_comp ? active_rs : 1, active_lw, use_comp);
-        if (use_comp)
-            video_hires_set_sides(32, ext_bottom > 0 ? ext_bottom : 480);
+        if (use_comp) {
+            if (seat_wide) {
+                video_hires_set_sides(0, 0);
+                video_hires_set_dash(seat_wide->left, seat_wide->pad_l,
+                                     seat_wide->right, seat_wide->pad_r);
+            } else {
+                video_hires_set_dash(0, 0, 0, 0);
+                video_hires_set_sides(32, ext_bottom > 0 ? ext_bottom : 480);
+            }
+        }
         g_hud_extend_bottom = ext_bottom;
 
         view_matrix(&cam);
@@ -834,11 +998,26 @@ int race_run(void)
         /* the mirror (race_draw_frame 0x5be17), every other frame with the settings'
            +0x87, shown each frame while the camera has one */
         g_hud.mirror = cam.mirror_on;
+        g_dash_active = (g_keep_dash && cam.mode == 0);
+        g_cam_rolled = (g_dash_active && (cam_roll_abs(&cam) > 0x0c0000 || cam_pitch_abs(&cam) > 0x200000));
+        int mirror_ext_w = seat_wide ? seat_wide->mirror_ext_w : 0;
+        int mirror_rs = (g_full_mirror && seat_now && use_comp && active_rs > 1 && mirror_hi_pix)
+                        ? active_rs : 1;
         if (cam.mirror_on && (!config_word(0x87) || (mirror_skip ^= 1))) {
             g_rs = 1;
             near = road_transform(&cam.pos, m, cam.node);
-            draw_mirror(&cam, m);
+            draw_mirror(&cam, m, mirror_ext_w, mirror_rs, mirror_hi_pix);
         }
+        if (seat_now && g_hud.mirror && mirror_rs > 1) {
+            int omw = g_dash.place[1][0] - g_dash.place[0][0] + 1;
+            int omh = g_dash.place[1][1] - g_dash.place[0][1] + 1;
+            video_hires_set_mirror(mirror_hi_pix, omw + mirror_ext_w, omh,
+                                   g_dash.place[0][0], g_dash.place[0][1], mirror_rs);
+        } else if (seat_wide && g_hud.mirror && g_hud_mirror.pix)
+            video_hires_set_mirror(g_hud_mirror.pix, g_hud_mirror.w, g_hud_mirror.h,
+                                   g_dash.place[0][0], g_dash.place[0][1], 1);
+        else
+            video_hires_set_mirror(0, 0, 0, 0, 0, 1);
         win.x = w->x;
         win.y = w->y;
         win.w = w->cw;
@@ -872,6 +1051,20 @@ int race_run(void)
                 w_hi.dy = (int)((long long)w->dy * active_rs * new_ch / orig_ch);
                 w_hi.dx = (w_hi.cw - w_hi.w) / 2
                           + (int)((long long)w->dx * active_rs * new_ch / orig_ch);
+            } else if (seat_wide) {
+                int max_y = w->y + w->ch;
+                if (seat_wide->max_win_y > max_y)
+                    max_y = seat_wide->max_win_y;
+                if (max_y > 480)
+                    max_y = 480;
+                w_hi.x = 0;
+                w_hi.cw = active_lw * active_rs;
+                w_hi.y = w->y * active_rs;
+                w_hi.ch = (max_y - w->y) * active_rs;
+                w_hi.w = w->w * active_rs;
+                w_hi.h = w->h * active_rs;
+                w_hi.dy = w->dy * active_rs;
+                w_hi.dx = (seat_wide->pad_l + w->x + w->dx) * active_rs;
             } else {
                 w_hi.dx *= active_rs;
                 w_hi.dy *= active_rs;
@@ -893,8 +1086,21 @@ int race_run(void)
             raster_window(video_hires_fb(), active_lw * active_rs, win_hi.x, win_hi.y,
                           win_hi.x + win_hi.w, win_hi.y + win_hi.h);
             sky_draw(cam.yaw, cam.roll, &cam.pos, m, &w_hi, &win_hi, g_rkeys.plain_sky);
-            road_objects_start();
-            road_draw(g_road.drawn, cam.node, near, &win_hi);
+            {
+                int yaw_off = g_dash_active ? cam_road_yaw_diff(&cam) : 0;
+                if (yaw_off >= 0x080000 && yaw_off <= 0x400000) {
+                    int bnear = road_transform_back(&cam.pos, m, cam.node);
+                    road_draw_back(cam.node, bnear, &win_hi, 0);
+                }
+                if (yaw_off <= 0x780000) {
+                    road_objects_start();
+                    road_draw(g_road.drawn, cam.node, near, &win_hi);
+                }
+                if (yaw_off > 0x400000) {
+                    int bnear = road_transform_back(&cam.pos, m, cam.node);
+                    road_draw_back(cam.node, bnear, &win_hi, 1);
+                }
+            }
             g_rs = 1;
             view_setup(cam.ahead, cam.ahead->mode);
         } else {
@@ -902,8 +1108,21 @@ int race_run(void)
             near = road_transform(&cam.pos, m, cam.node);
             raster_window(g_hud_view.pix, g_hud_view.w, win.x, win.y, win.x + win.w, win.y + win.h);
             sky_draw(cam.yaw, cam.roll, &cam.pos, m, w, &win, g_rkeys.plain_sky);
-            road_objects_start();
-            road_draw(g_road.drawn, cam.node, near, &win);
+            {
+                int yaw_off = g_dash_active ? cam_road_yaw_diff(&cam) : 0;
+                if (yaw_off >= 0x080000 && yaw_off <= 0x400000) {
+                    int bnear = road_transform_back(&cam.pos, m, cam.node);
+                    road_draw_back(cam.node, bnear, &win, 0);
+                }
+                if (yaw_off <= 0x780000) {
+                    road_objects_start();
+                    road_draw(g_road.drawn, cam.node, near, &win);
+                }
+                if (yaw_off > 0x400000) {
+                    int bnear = road_transform_back(&cam.pos, m, cam.node);
+                    road_draw_back(cam.node, bnear, &win, 1);
+                }
+            }
         }
         g_hud.steps = g_drive.steps;
         g_hud.ahead = g_timing.split;
@@ -936,6 +1155,8 @@ int race_run(void)
         if (k == 1) {
             video_hires_clear_mask(); /* the police's ticket or warning instead */
             video_hires_set_sides(0, 0);
+            video_hires_set_dash(0, 0, 0, 0);
+            video_hires_set_mirror(0, 0, 0, 0, 0, 1);
         }
         else if (seat) {
             /* back in the driver's seat: the whole dashboard again (0x143e68, 0x2d284) */
@@ -961,11 +1182,15 @@ int race_run(void)
         video_retrace();
     }
     g_hud_extend_bottom = 0;
+    video_hires_set_dash(0, 0, 0, 0);
+    video_hires_set_mirror(0, 0, 0, 0, 0, 1);
     video_hires_set(1, 640, 0);
+    free(mirror_hi_pix);
     g_rs = 1;
     ff_stop();                 /* (0x63b61) */
     ff_forces(0);
 
+    mouse_hide_os(0);
     mouse_show(0);             /* (the replay's pointer: the films and menus after show
                                   their own) */
     mouse_relative(0);         /* (a mouse steering: the pointer back) */
@@ -1135,6 +1360,8 @@ int race_test(const char *name)
     if (!exe_load())
         return -1;
     config_load();             /* the player's settings, the records the status bar shows */
+    if (getenv("RENFS_CAR"))
+        config_set_word(CFG_CAR, atoi(getenv("RENFS_CAR")));
     session_new();
     /* the track (+0x95) and segment (+0x93) by the name asked for, tr5 Rusty Springs'
        rally; a circuit's laps by the race length (+0xb3) as Control Central sets them

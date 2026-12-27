@@ -29,6 +29,7 @@ typedef struct {
 
 extern camera_mode g_cam_modes[CAMERA_MODES];
 extern int g_cam_pitch_bias;   /* 0x12ba20: the dashboard's (0 so far) */
+extern int g_keep_dash;        /* 1: keep dashboard view when crashing/turning */
 extern int g_cam_look_first;   /* 0xe8f68: the rival or the police may be looked at next
                                   by the view key (-1: not yet read from the image) */
 

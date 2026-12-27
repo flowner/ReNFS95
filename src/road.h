@@ -8,7 +8,8 @@
 #define ROAD_POINTS 2048       /* 0x137434 .. 0x138c58 (up to 4x for scene_dist) */
 #define ROAD_SECTIONS 600      /* 0x136620 .. 0x137434, 6 bytes each */
 #define EXTRA_POINTS 4096      /* 0x12f540 .. 0x131f70 (up to 4x for scene_dist) */
-#define BEHIND_POINTS 55       /* 0x13b494 .. 0x13b728: 5 sections' first rows */
+#define BEHIND_SECTIONS_MAX 120
+#define BEHIND_POINTS 1408     /* up to 128 sections' first rows (11 pts each) */
 
 typedef struct {
     unsigned char kind;        /* +0: the record of its faces (0xf61c0 + kind × 0x4c) */
@@ -48,12 +49,14 @@ typedef struct {
 
     /* the road behind, for the mirror */
     int bcount;                        /* 0x13bb7c */
+    int bdrawn;
     vec3 bworld[BEHIND_POINTS];        /* 0x13b494 */
     vec3 bview[BEHIND_POINTS];         /* 0x13b728 */
     scr2 bscreen[BEHIND_POINTS];       /* 0x13b9bc */
 } road_state;
 
 extern road_state g_road;
+extern road_state g_road_back;
 
 /* the points of the sections drawn this frame (0x4ffbc): `drawn` sections from section
    `sec`, the camera at road node `node`; the roadside objects' corners with them */
@@ -73,9 +76,12 @@ int road_transform(const vec3 *pos, const int m[9], int node);
 void road_refresh(void);
 
 /* the road behind for the mirror (0x50070's end, 0x4fed8), when the camera's node
-   changed: the first row of five sections from (node + 3) / 4 - 4 */
-void road_gather_behind(int node);
+   changed: the first row of `drawn + 1` sections ending at (node + 3) / 4 */
+void road_gather_behind(int node, int drawn);
 /* those points into the mirror's view (0x5a950); returns its near plane */
 int road_transform_behind(const vec3 *pos, const int m[9]);
+/* full-detail road behind the camera (4 rows/sec, objects, sharp textures) */
+void road_gather_back(int node, int drawn);
+int road_transform_back(const vec3 *pos, const int m[9], int node);
 
 #endif

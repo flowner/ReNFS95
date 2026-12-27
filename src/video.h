@@ -28,6 +28,8 @@ void video_set_resolution(int w, int h, int fullscreen);
 /* hi-res 3D race view / widescreen compositing (the port's "apply resolution to game" & "extend screen") */
 void video_hires_set(int rs, int log_w, int enable);
 void video_hires_set_sides(int y0, int y1);
+void video_hires_set_dash(const unsigned char *left, int pad_l, const unsigned char *right, int pad_r);
+void video_hires_set_mirror(const unsigned char *pix, int w, int h, int x0, int y0, int rs);
 int video_hires_active(void);
 int video_hires_scale(void);
 int video_hires_log_w(void);
@@ -77,6 +79,7 @@ void mouse_relative(int on);
    the mouse while shown */
 void mouse_pointer(const unsigned char *pixels, int w, int h);
 void mouse_show(int on);
+void mouse_hide_os(int hide);
 
 /* the joystick as the PC's game port gave it (EA's 0x94fa8): the four axes' counts
    (0..511: the stick's middle 256; the third axis a brake pedal, the fourth a throttle,

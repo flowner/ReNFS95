@@ -13,6 +13,7 @@
 
 camera_mode g_cam_modes[CAMERA_MODES];
 int g_cam_pitch_bias;
+int g_keep_dash;
 
 void camera_init(int eye_height)
 {
@@ -50,7 +51,7 @@ void camera_set_mode(race_camera *cam, int mode)
 
     if (mode < 0 || mode >= CAMERA_MODES)
         mode = 0;
-    if (mode == 0 && !upright_on_road(cam->car))
+    if (mode == 0 && !g_keep_dash && !upright_on_road(cam->car))
         mode = 2;
     /* the race over for this player (or a replay): the driver's seat gives way to the
        camera behind (1) */
@@ -106,7 +107,11 @@ void camera_check(race_camera *cam, const race_car *watched)
         g_crash.view--;
     if (cam->mode == cam->wanted && cam->mode != 0 && cam->mode != 9)
         return;
-    if (!upright_on_road(watched)) {
+    if (g_keep_dash && (cam->wanted == 0 || cam->wanted == 9)) {
+        if (cam->mode == cam->wanted)
+            return;
+        mode = cam->wanted == 0 ? 9 : cam->wanted;
+    } else if (!upright_on_road(watched)) {
         g_crash.view = 0x3c;
         if (cam->mode != 0 && cam->mode != 9)
             return;
@@ -190,7 +195,7 @@ void camera_next(race_camera *cam)
             }
         } else {
             /* not into the driver's seat while a tumble is shown or car is not upright */
-            if ((mode == 0 || mode == 9) && (g_crash.view || !upright_on_road(g_cars[g_drive.viewed]))) {
+            if (!g_keep_dash && (mode == 0 || mode == 9) && (g_crash.view || !upright_on_road(g_cars[g_drive.viewed]))) {
                 cam->wanted = was;
                 return;
             }
@@ -430,6 +435,11 @@ void camera_update(race_camera *cam)
         cam->pos.x = c->pos.x + cam->off.x;
         cam->pos.y = c->pos.y + cam->off.y;
         cam->pos.z = c->pos.z + cam->off.z;
+        if (g_keep_dash) {
+            int floor_y = road_height(c->node, &cam->pos) + 0x6000;
+            if (cam->pos.y < floor_y)
+                cam->pos.y = floor_y;
+        }
         if (c->node != cam->node) {
             cam->flags |= 1;
             cam->node = c->node;

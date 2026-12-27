@@ -46,5 +46,7 @@ void quad_view(const raster_tex *t, int ushift, int level, int uindex, int vinde
                const vec3 *const p[4], const scr2 s[4], int near);
 void quad_mirror(const raster_tex *t, int ushift, int level, int uindex, int vindex,
                  const vec3 *const p[4], const scr2 s[4], int near);
+void quad_view_back(const raster_tex *t, int ushift, int level, int uindex, int vindex,
+                    const vec3 *const p[4], const scr2 s[4], int near);
 
 #endif

@@ -16,6 +16,11 @@ road_painters g_road_paint = { quad_view, paint_whole, paint_picture, road_wall,
 int g_model_wide;
 int g_road_steps;
 int g_scene_dist = 1;
+int g_full_mirror;
+int g_dash_active;
+int g_cam_rolled;
+static road_state *g_road_cur = &g_road;
+static int g_road_back_wall;
 
 #define RECORDS 0xfcf89        /* SE: 0xf61bc; +0 points (far), +4 quads, +0x48 first quad */
 #define RECORD_BYTES 0x4c
@@ -117,7 +122,7 @@ static int far_enough(int first, int n)
 {
     int i;
     for (i = 0; i < n; i++)
-        if (g_road.xview[first + i].z < MIN_Z)
+        if (g_road_cur->xview[first + i].z < MIN_Z)
             return 0;
     return 1;
 }
@@ -126,7 +131,7 @@ static int far_enough(int first, int n)
    picture, or a board and its side at a right angle. Then the cursor goes back by one */
 static void draw_object(int row, int draw)
 {
-    road_state *r = &g_road;
+    road_state *r = g_road_cur;
     const unsigned char *pl = placement(r->xnext), *k = g_track.objects + pl[4] * 16;
     int node = rd32(pl);
 
@@ -220,10 +225,33 @@ static int facing(const scr2 *s, int strip, unsigned triples, int n)
     return 0;
 }
 
+static int near_variant(int row)
+{
+    if ((g_dash_active || g_road_back_wall) && row < 6)
+        return 0;
+    return table_byte(NEAR_VARIANT, row < 0 ? 0 : row);
+}
+
 /* a near quad (0x58f70): not wholly beside the window, nor with its near side below it */
-static int near_visible(const scr2 *s, int strip)
+static int near_visible(const vec3 *const p[4], const scr2 *s, int strip, int near_z)
 {
     int i, right = 1, left = 1;
+    if (g_dash_active) {
+        if (p[0]->z < near_z && p[1]->z < near_z && p[2]->z < near_z && p[3]->z < near_z)
+            return 0;
+        if (p[0]->z < near_z || p[1]->z < near_z || p[2]->z < near_z || p[3]->z < near_z)
+            return 1;
+        for (i = 0; i < 4; i++) {
+            if (g_right >= s[i].x)
+                right = 0;
+            if (g_left <= s[i].x)
+                left = 0;
+        }
+        if (right || left
+            || (g_bottom < s[0].y && g_bottom < s[1].y && g_bottom < s[2].y && g_bottom < s[3].y))
+            return 0;
+        return g_cam_rolled ? 1 : facing(s, strip, NEAR_TRIPLES, 3);
+    }
     for (i = 0; i < 4; i++) {
         if (g_right >= s[i].x)
             right = 0;
@@ -238,7 +266,8 @@ static int near_visible(const scr2 *s, int strip)
 /* a far quad (0x590b0): not wholly to one side of the raster's window */
 static int far_visible(const scr2 *s, int strip)
 {
-    return !raster_outcode(4, (const int *)s) && facing(s, strip, FAR_TRIPLES, 2);
+    return !raster_outcode(4, (const int *)s)
+        && (g_cam_rolled || facing(s, strip, FAR_TRIPLES, 2));
 }
 
 /* --- the walls --- */
@@ -253,10 +282,10 @@ static void wall_point(const vec3 *w, vec3 *view, scr2 *s)
     int shift = g_view.far_shift;
     vec3 d;
 
-    d.x = (int)((unsigned)w->x - (unsigned)g_road.cam.x) >> shift;
-    d.y = (int)((unsigned)w->y - (unsigned)g_road.cam.y) >> shift;
-    d.z = (int)((unsigned)w->z - (unsigned)g_road.cam.z) >> shift;
-    rotate(&d, g_road.cam_m, view);
+    d.x = (int)((unsigned)w->x - (unsigned)g_road_cur->cam.x) >> shift;
+    d.y = (int)((unsigned)w->y - (unsigned)g_road_cur->cam.y) >> shift;
+    d.z = (int)((unsigned)w->z - (unsigned)g_road_cur->cam.z) >> shift;
+    rotate(&d, g_road_cur->cam_m, view);
     if (view->z < g_near) {
         vec3 c = *view;
         move_to_near(&c, g_near);
@@ -268,7 +297,7 @@ static void wall_point(const vec3 *w, vec3 *view, scr2 *s)
 void road_wall(const unsigned char *pair, int node, int first, const unsigned char *tile,
                int variant, int side, int flag)
 {
-    road_state *r = &g_road;
+    road_state *r = g_road_cur;
     int a = first + pair[0], b = first + pair[1], high = flag ? 0x20000 : 0xe666, size;
     vec3 top_a, top_b, view_a, view_b;
     const vec3 *p[4];
@@ -276,7 +305,8 @@ void road_wall(const unsigned char *pair, int node, int first, const unsigned ch
     unsigned char *shape;
 
     (void)node;
-    if (r->view[b].z < g_near)
+    if (g_road_back_wall ? (r->view[a].z < g_near && r->view[b].z < g_near)
+                         : (r->view[b].z < g_near))
         return;
     /* its corners: the two tops, then the road's points under them */
     top_b = r->world[b];
@@ -302,7 +332,10 @@ void road_wall(const unsigned char *pair, int node, int first, const unsigned ch
     else {
         raster_tex t;
         shape_tex(shape, &t);
-        g_road_paint.quad(&t, rd32(tile), 0, rd32(tile + 4), 0, p, s, g_near);
+        if (g_road_back_wall)
+            quad_view_back(&t, rd32(tile), 0, rd32(tile + 4), 0, p, s, g_near);
+        else
+            g_road_paint.quad(&t, rd32(tile), 0, rd32(tile + 4), 0, p, s, g_near);
     }
 }
 
@@ -318,10 +351,10 @@ void road_model(int k, const vec3 *pos, int angle)
         return;
     md = &g_fam.models[k];
     model_turn(1, angle >> 14, turn);
-    d.x = (int)((unsigned)pos->x - (unsigned)g_road.cam.x) >> 12;
-    d.y = (int)((unsigned)pos->y - (unsigned)g_road.cam.y) >> 12;
-    d.z = (int)((unsigned)pos->z - (unsigned)g_road.cam.z) >> 12;
-    rotate(&d, g_road.cam_m, &v);
+    d.x = (int)((unsigned)pos->x - (unsigned)g_road_cur->cam.x) >> 12;
+    d.y = (int)((unsigned)pos->y - (unsigned)g_road_cur->cam.y) >> 12;
+    d.z = (int)((unsigned)pos->z - (unsigned)g_road_cur->cam.z) >> 12;
+    rotate(&d, g_road_cur->cam_m, &v);
     /* behind, too far, or off to the side (twice as far out in City 3) */
     {
         int max_z = 0x1f40 * g_scene_dist;
@@ -335,7 +368,7 @@ void road_model(int k, const vec3 *pos, int angle)
         md->flags |= 2;
     else
         md->flags &= ~2u;
-    mat_mul(turn, g_road.cam_m, m);   /* (0x839f8) */
+    mat_mul(turn, g_road_cur->cam_m, m);   /* (0x839f8) */
     /* draw_model 0x666b0: placed, turned, onto the screen, sorted and painted whole */
     model_place(md, m, &v);
     model_sort(md, md->count, md->list);
@@ -461,7 +494,7 @@ void road_draw(int drawn, int node, int near_z, const road_window *win)
 
     first = r->count - 11 - (drawn - nearer) * 11;
     st.row = 4 * nearer + 3 - (node & 3);
-    st.variant = table_byte(NEAR_VARIANT, st.row);
+    st.variant = near_variant(st.row);
     sec = (int)((unsigned)(node / 4 + nearer - 1) & r->sec_mask);
     st.row_node = (int)((unsigned)((node & ~3) + 4 * nearer - 1) & g_track.node_mask);
     for (k = nearer - 1; k >= 0; k--, sec = (int)((unsigned)(sec - 1) & r->sec_mask)) {
@@ -483,7 +516,7 @@ void road_draw(int drawn, int node, int near_z, const road_window *win)
                 s[j] = r->screen[first + q[j]];
                 p[j] = &r->view[first + q[j]];
             }
-            if (near_visible(s, q[4])) {
+            if (near_visible(p, s, q[4], near_z)) {
                 unsigned char *shape = quad_texture(&st, q, tile);
                 if (shape) {
                     raster_tex t;
@@ -506,7 +539,7 @@ void road_draw(int drawn, int node, int near_z, const road_window *win)
                     draw_object(st.row, 1);
             }
             st.row -= q[10];
-            st.variant = table_byte(NEAR_VARIANT, st.row);
+            st.variant = near_variant(st.row);
         }
     }
     cars(st.row_node + 1);
@@ -527,17 +560,20 @@ static int behind_visible(const scr2 *s)
 static void cars_behind(int row)
 {
     if (g_road_paint.cars_behind)
-        g_road_paint.cars_behind(row < 0 ? 0 : row);
+        g_road_paint.cars_behind(g_track.loop ? (int)((unsigned)row & g_track.node_mask)
+                                              : (row < 0 ? 0 : row));
 }
 
 void road_draw_behind(int drawn, int node, int near_z, const road_window *win)
 {
     road_state *r = &g_road;
-    int sec = (int)((unsigned)((node + 3) / 4 - 4) & g_track.sec_mask), row, k, i, n, c;
+    int sec = (int)((unsigned)((node + 3) / 4 - drawn) & g_track.sec_mask), row, k, i, n, c, end, rem;
     const scr2 *screen = r->bscreen;
     const vec3 *view = r->bview;
     rows_state st;
 
+    if (drawn <= 0)
+        return;
     g_left = win->x;
     g_top = win->y;
     g_right = win->x + win->w;
@@ -547,39 +583,227 @@ void road_draw_behind(int drawn, int node, int near_z, const road_window *win)
     row = sec * 4;
     for (k = drawn - 1; k >= 0; k--, screen += 11, view += 11) {
         const unsigned char *q = section_quads(&st, r->sec[(unsigned)sec & g_track.sec_mask].behind, &n);
+        int far_sec = k >= 4;
 
         if (!q)
             return;
-        st.variant = exe_i32(BEHIND_VARIANT + 4 * k);
+        st.variant = far_sec ? table_byte(FAR_VARIANT, far_variant_idx(4 * k))
+                             : exe_i32(BEHIND_VARIANT + 4 * k);
         st.sec = track_section(sec);
         for (i = n - 1; i >= 0; i--, q -= 11) {
+            const unsigned char *tile = quad_tile(q);
+            const vec3 *p[4];
+            scr2 s[4];
+            int j, ok = 1;
+
+            if (!tile)
+                return;
+            for (j = 0; j < 4; j++) {
+                if (k >= 2 && view[q[j]].z <= 0) {
+                    ok = 0;
+                    break;
+                }
+                s[j] = screen[q[j]];
+            }
+            if (ok && behind_visible(s)) {
+                unsigned char *shape = quad_texture(&st, q, tile);
+                if (shape) {
+                    if (far_sec)
+                        g_road_paint.whole(shape, s);
+                    else {
+                        raster_tex t;
+                        for (j = 0; j < 4; j++)
+                            p[j] = &view[q[j]];
+                        shape_tex(shape, &t);
+                        quad_mirror(&t, rd32(tile), 0, rd32(tile + 4), 0, p, s, near_z);
+                    }
+                }
+            }
+        }
+        for (c = 0; c < 4; c++) {
+            cars_behind(row);
+            row = (int)((unsigned)(row + 1) & g_track.node_mask);
+        }
+        sec = (int)((unsigned)(sec + 1) & g_track.sec_mask);
+    }
+    end = (int)((unsigned)(node + 1) & g_track.node_mask);
+    rem = (end >= row) ? (end - row) : (g_track.length * 4 - row + end);
+    if (rem >= 0 && rem <= 8)
+        for (c = 0; c <= rem; c++) {
+            cars_behind(row);
+            row = (int)((unsigned)(row + 1) & g_track.node_mask);
+        }
+}
+
+static int near_visible_back(const vec3 *const p[4], const scr2 *s, int strip, int near_z)
+{
+    int i, right = 1, left = 1;
+    if (p[0]->z < near_z && p[1]->z < near_z && p[2]->z < near_z && p[3]->z < near_z)
+        return 0;
+    if (p[0]->z < near_z || p[1]->z < near_z || p[2]->z < near_z || p[3]->z < near_z)
+        return 1;
+    for (i = 0; i < 4; i++) {
+        if (g_right >= s[i].x)
+            right = 0;
+        if (g_left <= s[i].x)
+            left = 0;
+    }
+    if (right || left
+        || (g_bottom < s[0].y && g_bottom < s[1].y && g_bottom < s[2].y && g_bottom < s[3].y))
+        return 0;
+    return g_cam_rolled ? 1 : facing(s, strip, NEAR_TRIPLES, 3);
+}
+
+static void draw_object_fwd(int row, int draw, int *xrem)
+{
+    road_state *r = g_road_cur;
+    const unsigned char *pl = placement(r->xnext), *k = g_track.objects + pl[4] * 16;
+    int node = rd32(pl);
+
+    if (k[1] == 1) {
+        vec3 pos = r->xworld[r->xcursor];
+        r->xcursor++;
+        if (g_road_paint.model)
+            g_road_paint.model(k[2], &pos, (pl[5] << 16) + (int)((unsigned)rd16(node_ptr(r->xnode) + 0x18) << 10));
+    } else {
+        int obj_row = row < 0 ? 0 : row > 115 ? 115 : row;
+        int base_cur = r->xcursor;
+        r->xcursor += k[1];
+        if (draw && base_cur >= 0 && base_cur + k[1] <= r->xcount && far_enough(base_cur, 4)) {
+            scr2 *o = &r->xscreen[base_cur], *s = o, turned[4], side[4];
+            if (k[1] == 4) {
+                int v = table_byte(pl[8] ? OBJ_VARIANT_B : OBJ_VARIANT, obj_row), i = k[2] + v;
+                if (k[0] & 4 && k[8] && k[9])
+                    i += g_road_steps / k[9] % k[8] * 4;
+                if (near_enough(s))
+                    g_road_paint.whole(picture_slot(i), s);
+            } else if (k[1] == 6 && far_enough(base_cur + 4, 2)) {
+                int v = table_byte(OBJ_VARIANT, obj_row);
+                if (k[0] & 1) {
+                    turned[0] = s[1];
+                    turned[1] = s[2];
+                    turned[2] = s[3];
+                    turned[3] = s[0];
+                    s = turned;
+                }
+                if (near_enough(s))
+                    g_road_paint.picture(picture_slot(k[2] + v), s);
+                if (k[0] & 2) {
+                    side[0] = o[4];
+                    side[1] = o[5];
+                    side[2] = s[2];
+                    side[3] = s[1];
+                } else {
+                    side[0] = s[1];
+                    side[1] = o[4];
+                    side[2] = o[5];
+                    side[3] = s[2];
+                }
+                if (near_enough(side))
+                    g_road_paint.picture(picture_slot(k[3] + v), side);
+            }
+        }
+    }
+
+    (*xrem)--;
+    if (*xrem <= 0) {
+        r->xnode = -1;
+        return;
+    }
+    if (++r->xnext != g_track.nplacements)
+        r->xnode = rd32(placement(r->xnext));
+    else {
+        r->xnext = 0;
+        r->xnode = g_track.loop ? rd32(placement(0)) : -1;
+        if (r->xnode == node)
+            r->xnode = -1;
+    }
+}
+
+void road_draw_back(int node, int near_z, const road_window *win, int include_base)
+{
+    road_state *r = &g_road_back;
+    int xrem, k, i, n, c;
+    rows_state st;
+
+    if (r->drawn < 0 || r->count <= 0)
+        return;
+    g_road_cur = r;
+    g_road_back_wall = 1;
+    g_near = near_z;
+    g_left = win->x;
+    g_top = win->y;
+    g_right = win->x + win->w;
+    g_bottom = win->y + win->h;
+
+    r->xnext = r->xfirst;
+    r->xcursor = 0;
+    xrem = r->xsets;
+    r->xnode = (xrem > 0 && g_track.nplacements > 0) ? rd32(placement(r->xnext)) : -1;
+
+    for (k = r->drawn; k >= (include_base ? 0 : 1); k--) {
+        int sec = (int)((unsigned)(r->base - k) & r->sec_mask);
+        const road_section *rs = &r->sec[(unsigned)sec & r->sec_mask];
+        const unsigned char *rec = exe_at(RECORDS + (unsigned)rs->kind * RECORD_BYTES, RECORD_BYTES);
+        const unsigned char *q;
+        int is_far = (k >= 4);
+
+        if (!rec)
+            break;
+        n = rd32(rec + 4);
+        q = exe_at(QUADS + (unsigned)rd32(rec + 0x48) * 11, 11);
+        if (!q)
+            break;
+        st.rec = rec;
+        st.first = rs->a;
+        st.sec = track_section(sec);
+        st.row_node = (int)((unsigned)(sec * 4) & g_track.node_mask);
+        st.row = 4 * k + (node & 3);
+        st.variant = is_far ? table_byte(FAR_VARIANT, far_variant_idx(4 * k))
+                            : near_variant(st.row);
+
+        for (i = 0; i < n; i++, q += 11) {
             const unsigned char *tile = quad_tile(q);
             const vec3 *p[4];
             scr2 s[4];
             int j;
 
             if (!tile)
-                return;
-            for (j = 0; j < 4; j++)
-                s[j] = screen[q[j]];
-            if (behind_visible(s)) {
-                unsigned char *shape = quad_texture(&st, q, tile);
-                if (shape) {
-                    raster_tex t;
-                    for (j = 0; j < 4; j++)
-                        p[j] = &view[q[j]];
-                    shape_tex(shape, &t);
-                    quad_mirror(&t, rd32(tile), 0, rd32(tile + 4), 0, p, s, near_z);
+                goto done;
+            for (j = 0; j < 4; j++) {
+                s[j] = r->screen[st.first + q[j]];
+                p[j] = &r->view[st.first + q[j]];
+            }
+            if (is_far) {
+                if (far_visible(s, q[4]) && p[0]->z > 0 && p[1]->z > 0 && p[2]->z > 0 && p[3]->z > 0)
+                    g_road_paint.whole(quad_texture(&st, q, tile), s);
+            } else {
+                if (near_visible_back(p, s, q[4], near_z)) {
+                    unsigned char *shape = quad_texture(&st, q, tile);
+                    if (shape) {
+                        raster_tex t;
+                        shape_tex(shape, &t);
+                        quad_view_back(&t, rd32(tile), 0, rd32(tile + 4), 0, p, s, near_z);
+                    }
                 }
             }
-            if (q[10])         /* (five rows for any quad that ends some) */
-                for (c = 0; c < 5; c++) {
-                    cars_behind(row - 5);
-                    row = (int)((unsigned)(row + 1) & g_track.node_mask);
+            if (q[10]) {
+                walls(&st, tile);
+                for (c = 0; c < q[10]; c++) {
+                    while (xrem > 0 && r->xnode == st.row_node)
+                        draw_object_fwd(st.row < 0 ? 0 : st.row, 1, &xrem);
+                    cars_behind(st.row_node);
+                    st.row_node = (int)((unsigned)(st.row_node + 1) & g_track.node_mask);
                 }
+                st.row -= q[10];
+                if (!is_far)
+                    st.variant = near_variant(st.row);
+            }
         }
-        sec = (int)((unsigned)(sec + 1) & g_track.sec_mask);
     }
-    cars_behind(row - 2);
-    cars_behind(row - 1);
+    if (include_base)
+        cars_behind((node + 1) & (int)g_track.node_mask);
+done:
+    g_road_cur = &g_road;
+    g_road_back_wall = 0;
 }

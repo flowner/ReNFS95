@@ -7,6 +7,12 @@
 #include "fsh.h"
 
 typedef struct {
+    int w, h, pad_l, pad_r, max_win_y, mirror_ext_w;
+    unsigned char *left;       /* pad_l * h palette indices (0..253, 255 = window) */
+    unsigned char *right;      /* pad_r * h palette indices (0..253, 254 = mirror, 255 = window) */
+} dash_wide;
+
+typedef struct {
     fsh_file file;             /* SIMDATA/DASH/<car>DL.FSH (DH at 640x480) */
     unsigned char *pal;        /* 0x12b5ec: its palette, 6 bits */
     unsigned char *fmm;        /* <car>DL.FMM (0x12b8b4): a wwww of 4 BAMF lists */
@@ -32,6 +38,8 @@ typedef struct {
     const unsigned char *gate, *gate_back, *knob[4];  /* 0x12b5c0, 0x12b5c4, 0x12b5c8 */
     int knob_n;
     int gate_pt[9][2];
+    dash_wide wide_16x10;      /* optional 16:10 widescreen wing overlay */
+    dash_wide wide_16x9;       /* optional 16:9 widescreen wing overlay */
 } dash_state;
 
 extern dash_state g_dash;
@@ -43,6 +51,7 @@ void dash_free(void);
 /* its first 48 colours as a piece of the race's palette (0x2e8bc), and the cockpit's 13
    of the program's at 0xf0 (0xf6d18, load_cockpit_mask 0x5f7c8) */
 void dash_queue_colours(void);
+void dash_remap_wide(void);
 void cockpit_queue_colours(void);
 
 #endif
