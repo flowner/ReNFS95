@@ -109,8 +109,12 @@ Dependencies: C11 compiler, CMake ≥ 3.16, SDL2 development headers, and `pkg-c
 
 Source code is in [`src/`](src/).
 
-## License & Credits
+## Credits & Thanks
+
+A huge thank you to **ItsDanik** and all contributors to **[ReNFS](https://github.com/ItsDanik/ReNFS)**! ReNFS95 is built directly on top of the ReNFS source code, reverse-engineering work, and native SDL2 port architecture.
+
+## License
 
 - Licensed under the **GNU General Public License v3.0** — see [LICENSE](LICENSE).
-- Based on **ReNFS** by Danik and contributors: https://github.com/ItsDanik/ReNFS
+- Upstream project: **ReNFS** by ItsDanik and contributors — https://github.com/ItsDanik/ReNFS
 - *The Need for Speed* is a trademark of Electronic Arts. This project is not affiliated with or endorsed by Electronic Arts.

@@ -49,6 +49,18 @@ Or import directly from the command line:
 ./build/renfs95 --import /path/to/nfs1995_cd_or_image
 ```
 
+## New Features
+
+- Support for the original 1995 *The Need for Speed* DOS release (`TNFS.EXE`)
+- **New Features** submenu (`Options → New Features`):
+  - Custom window & fullscreen display resolutions
+  - Hi-Res 3D race rendering (`Apply to Game`)
+  - Extend Screen / Hor+ widescreen view
+  - 3× Car Render Distance
+  - Extended Scene / Road Draw Distance (2× / 3× / 4×)
+  - Full Car Physics for opponents, police, and traffic
+- Built-in first-run game data importer (Folder, CD/DVD drive, or `.iso`/`.bin`/`.img` disc image) with progress bar and automatic extraction for PortMaster
+
 ## Notes for macOS
 
 - Fullscreen toggle: `Option+Return` or `Cmd+Return`.
@@ -56,3 +68,9 @@ Or import directly from the command line:
 - Function keys (`F1`–`F11`) may require holding `fn`.
 - Settings and saves are stored in `~/Library/Application Support/renfs95/`.
 - No original Electronic Arts game data is included with ReNFS95.
+
+## Credits & Thanks
+
+A huge thank you to **ItsDanik** and all contributors to **[ReNFS](https://github.com/ItsDanik/ReNFS)**! ReNFS95 is built directly on top of the ReNFS source code.
+
+Licensed under GPL-3.0 (`LICENSE`). *The Need for Speed* is a trademark of Electronic Arts.

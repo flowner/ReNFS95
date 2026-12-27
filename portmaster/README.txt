@@ -31,10 +31,27 @@ CONTROLS (gptokeyb default)
   Start              : Enter / Confirm
   Select             : Map
 
+NEW FEATURES
+  - Support for the original 1995 The Need for Speed DOS release (TNFS.EXE)
+  - New Features submenu (Options -> New Features):
+      * Custom window & fullscreen display resolutions
+      * Hi-Res 3D race rendering (Apply to Game)
+      * Extend Screen / Hor+ widescreen view
+      * 3x Car Render Distance
+      * Extended Scene / Road Draw Distance (2x / 3x / 4x)
+      * Full Car Physics for opponents, police, and traffic
+  - Built-in first-run game data importer with automatic extraction of
+    a .iso / .bin / .img disc image placed in ports/renfs95/gamedata/
+
 CONFIG & SAVES
   Stored in ports/renfs95/conf/ (renfs.cfg, saves, replays).
 
+CREDITS & THANKS
+  A huge thank you to ItsDanik and all contributors to ReNFS
+  (https://github.com/ItsDanik/ReNFS)! ReNFS95 is built directly on top
+  of the ReNFS source code.
+
 LICENCE
   GPL-3.0 (LICENSE.txt). SDL2 is provided by the system/PortMaster runtime.
-  Based on ReNFS: https://github.com/ItsDanik/ReNFS
+  Upstream: https://github.com/ItsDanik/ReNFS
   The Need for Speed is a trademark of Electronic Arts.
