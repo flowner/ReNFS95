@@ -1,15 +1,13 @@
-# ReNFS95 1.1.1
+# ReNFS95 1.1.2
 
 Native SDL2 port of *The Need for Speed* (1995, MS-DOS) for **Windows**, **Linux**, **PortMaster (aarch64)**, and **macOS** (build from source).
 
 > **No original game data is included.** You must supply your own legal copy of the original 1995 *The Need for Speed* DOS CD (`TNFS.EXE`, `FRONTEND/`, `GAMEDATA/`, `SIMDATA/`), or a `.iso` / `.bin` / `.img` disc image.
 
-## What's New in 1.1.1
+## What's New in 1.1.2
 
-- **Apply All / Cancel All New Features Presets** (`Options → New Features`, Page 1/2) — added one-click **Apply all new features** (enables highest available resolution, widescreen, 3× car distance, 4× scene distance, full mirror view, keep dashboard view, mirror in all views, improved sky, full AI car physics, and Police PIT & Block) and **Cancel all new features** (resets all new features and sliders to original defaults). Moved **Improved Sky** to the top of Page 2/2.
-- **Fullscreen by Default** — ReNFS95 now starts in fullscreen mode by default (`fullscreen 1`; toggle anytime with `Alt+Enter`).
-- **Car Model Transparency Fix** — palette index 255 on car near/far 3D models is now always rendered transparent (`model.flags |= 4`), fixing opaque cutout artifacts on car textures.
-- **Native Windows First-Run Setup Dialog** — replaced `SDL_ShowMessageBox` on Windows with a custom native Win32 setup dialog using the system message font, dynamic button sizing, keyboard navigation (`Enter`/`Esc`/`Tab`), and centered work-area placement so buttons and text never truncate.
+- **Custom Gamepad / Joystick Rebinding** (`Options → Controls Setup`) — pressing **A / Space / Enter** (or clicking the binding column) on any control now waits for a new **keyboard key or gamepad/joystick input** (button, D-pad direction, trigger, or analog stick axis) and saves custom bindings to `renfs.cfg`. Use **Left/Right** or click a row's name/icon to cycle `Keyboard` / `Joystick` / `Mouse`. Conflict detection covers both keyboard and custom joystick inputs, and legacy hardcoded defaults are skipped whenever those buttons are rebound.
+- **Native SDL2 Gamepad Support on PortMaster** — removed `gptokeyb` keyboard-emulation config from `ReNFS95.sh` (keeping PortMaster's exit hotkey) so native SDL2 GameController input works without duplicate or conflicting key events.
 
 ## Full Feature Overview
 
@@ -40,11 +38,11 @@ Native SDL2 port of *The Need for Speed* (1995, MS-DOS) for **Windows**, **Linux
 
 ## Downloads
 
-- **Windows (64-bit):** `renfs95-1.1.1-windows-x86_64.zip` — unpack and run `renfs95.exe` (`SDL2.dll` included).
-- **Linux (x86-64):** `renfs95-1.1.1-linux-x86_64.tar.gz` — requires `glibc >= 2.14` and system `libSDL2-2.0.so.0` (optional `zenity` or `kdialog` for GUI pickers).
-- **PortMaster (aarch64):** `renfs95-1.1.1-portmaster-aarch64.zip` — extract into your `ports/` directory and place your 1995 game files (or disc image) in `ports/renfs95/gamedata/`.
-- **macOS:** `renfs95-1.1.1-macos-build.txt` — step-by-step instructions to build from source on Apple Silicon or Intel Macs.
-- **Source Code:** `renfs95-1.1.1-src.tar.gz` — full C source (`src/`), widescreen dashboard overlays (`assets/dash/`), upscaled horizon sky assets (`assets/sky/`), tooling (`tools/`), `CMakeLists.txt`, `portmaster/` files, documentation, and GPL-3.0 `LICENSE`.
+- **Windows (64-bit):** `renfs95-1.1.2-windows-x86_64.zip` — unpack and run `renfs95.exe` (`SDL2.dll` included).
+- **Linux (x86-64):** `renfs95-1.1.2-linux-x86_64.tar.gz` — requires `glibc >= 2.14` and system `libSDL2-2.0.so.0` (optional `zenity` or `kdialog` for GUI pickers).
+- **PortMaster (aarch64):** `renfs95-1.1.2-portmaster-aarch64.zip` — extract into your `ports/` directory and place your 1995 game files (or disc image) in `ports/renfs95/gamedata/`.
+- **macOS:** `renfs95-1.1.2-macos-build.txt` — step-by-step instructions to build from source on Apple Silicon or Intel Macs.
+- **Source Code:** `renfs95-1.1.2-src.tar.gz` — full C source (`src/`), widescreen dashboard overlays (`assets/dash/`), upscaled horizon sky assets (`assets/sky/`), tooling (`tools/`), `CMakeLists.txt`, `portmaster/` files, documentation, and GPL-3.0 `LICENSE`.
 
 ## Credits & Thanks
 

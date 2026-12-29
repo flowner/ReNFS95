@@ -205,74 +205,132 @@ unsigned drive_keyboard(int mirrored)
 
     joy_race_read();                       /* 0x4e0b8 */
     held = g_joy.held;
-    /* (the port's: a control left on the keys takes a calibrated joystick too, when no
-       key is held, as its own kind would read it; car_steer and car_pedals then treat
-       it as keys: past half way, full) */
-    if (sk == 0) {
-        int left = key_down(g_drive.keys[0]), right = key_down(g_drive.keys[1]);
-        if (left != right)
-            steer = left != !mirrored ? 0x3c : 0;
-        else if (!left && g_joy.on)
-            steer = (unsigned)(mirrored ? 0x20 - g_joy.steer : g_joy.steer + 0x20);
-    } else if (sk == 1) {
-        int v = g_joy.steer;
-        if (mirrored && (v == 0x1f || v == -0x20))
-            v = ++g_joy.steer;
-        steer = (unsigned)(mirrored ? 0x20 - v : v + 0x20);
-    } else {
-        steer = (unsigned)mouse_steer(mirrored);
-        mouse = 1;
+    {
+        int custom_steer = g_joy_bind[JB_LEFT] || g_joy_bind[JB_RIGHT];
+        int custom_pedal = g_joy_bind[JB_ACCEL] || g_joy_bind[JB_BRAKE];
+        int custom_shift = g_joy_bind[JB_SHIFT_UP] || g_joy_bind[JB_SHIFT_DOWN];
+
+        /* (the port's: a control left on the keys takes a calibrated joystick too, when no
+           key is held, as its own kind would read it; car_steer and car_pedals then treat
+           it as keys: past half way, full) */
+        if (sk == 0) {
+            int left = key_down(g_drive.keys[0]), right = key_down(g_drive.keys[1]);
+            if (left != right)
+                steer = left != !mirrored ? 0x3c : 0;
+            else if (!left && custom_steer) {
+                int lv = joy_bind_value(g_joy_bind[JB_LEFT]);
+                int rv = joy_bind_value(g_joy_bind[JB_RIGHT]);
+                int v = (rv - lv) * 0x1f / 32767;
+                steer = (unsigned)(mirrored ? 0x20 - v : v + 0x20);
+            } else if (!left && g_joy.on)
+                steer = (unsigned)(mirrored ? 0x20 - g_joy.steer : g_joy.steer + 0x20);
+        } else if (sk == 1) {
+            int v;
+            if (custom_steer) {
+                int lv = joy_bind_value(g_joy_bind[JB_LEFT]);
+                int rv = joy_bind_value(g_joy_bind[JB_RIGHT]);
+                v = (rv - lv) * 0x1f / 32767;
+            } else {
+                v = g_joy.steer;
+                if (mirrored && (v == 0x1f || v == -0x20))
+                    v = ++g_joy.steer;
+            }
+            steer = (unsigned)(mirrored ? 0x20 - v : v + 0x20);
+        } else {
+            steer = (unsigned)mouse_steer(mirrored);
+            mouse = 1;
+        }
+        if (pk == 0) {
+            if (key_down(g_drive.keys[2]))
+                pedal = 5;
+            if (key_down(g_drive.keys[3]))
+                pedal = 0x3c;
+            if (pedal == 0x1e && custom_pedal) {
+                int av = joy_bind_value(g_joy_bind[JB_ACCEL]);
+                int bv = joy_bind_value(g_joy_bind[JB_BRAKE]);
+                pedal = (unsigned)(0x1e + (bv - av) * 0x1e / 32767);
+            } else if (pedal == 0x1e && g_joy.on)
+                pedal = (unsigned)(g_joy.pedal + 0x1e);
+        } else if (pk == 1) {
+            if (custom_pedal) {
+                int av = joy_bind_value(g_joy_bind[JB_ACCEL]);
+                int bv = joy_bind_value(g_joy_bind[JB_BRAKE]);
+                pedal = (unsigned)(0x1e + (bv - av) * 0x1e / 32767);
+            } else
+                pedal = (unsigned)(g_joy.pedal + 0x1e);
+        } else if (pk == 3) {
+            if (custom_pedal) {
+                if (joy_bind_value(g_joy_bind[JB_ACCEL]) > 0)
+                    pedal = 5;
+                if (joy_bind_value(g_joy_bind[JB_BRAKE]) > 0)
+                    pedal = 0x3c;
+            } else {
+                if (held & 1)
+                    pedal = 5;
+                if (held & 2)
+                    pedal = 0x3c;
+            }
+        } else {
+            if (!mouse)
+                mouse_steer(mirrored);
+            mouse = 1;
+            if (g_mouse_btn == 1)
+                pedal = 5;
+            if (g_mouse_btn == 2)
+                pedal = 0x3c;
+        }
+        if (gk == 0) {
+            if (key_down(g_drive.keys[4]))
+                b = 1;
+            else if (key_down(g_drive.keys[5]))
+                b = 2;
+            else if (custom_shift) {
+                if (joy_bind_value(g_joy_bind[JB_SHIFT_UP]) > 0)
+                    b = 1;
+                else if (joy_bind_value(g_joy_bind[JB_SHIFT_DOWN]) > 0)
+                    b = 2;
+            }
+        } else if (gk == 3) {
+            if (custom_shift) {
+                if (joy_bind_value(g_joy_bind[JB_SHIFT_UP]) > 0)
+                    b = 1;
+                else if (joy_bind_value(g_joy_bind[JB_SHIFT_DOWN]) > 0)
+                    b = 2;
+            } else {
+                if (held & 1)
+                    b = 1;
+                else if (held & 2)
+                    b = 2;
+            }
+        } else {
+            if (!mouse)
+                mouse_steer(mirrored);
+            if (g_mouse_btn == 1)
+                b |= 1;
+            else if (g_mouse_btn == 2)
+                b |= 2;
+        }
+        if (!b && g_joy.on && !custom_shift) {  /* (the port's: a pad's shoulders) */
+            if ((g_joy.extra & 1) && !joy_bind_is_used(joy_std_bind(JB_STD_R1)))
+                b = 1;
+            else if ((g_joy.extra & 2) && !joy_bind_is_used(joy_std_bind(JB_STD_L1)))
+                b = 2;
+        }
+        if (key_down(0x30) && key_down(0x13) && key_down(0x11) && g_cars[g_player]
+            && g_cars[g_player]->gearbox)
+            b |= 3;
+        if (key_down(g_drive.keys[6])
+            || (g_joy_bind[JB_HANDBRAKE]
+                ? joy_bind_value(g_joy_bind[JB_HANDBRAKE]) > 0
+                : (g_joy.on && (held & 8) && !joy_bind_is_used(joy_std_bind(JB_STD_Y)))))
+            b |= 8;
+        if (key_down(g_drive.keys[7])
+            || (g_joy_bind[JB_HORN]
+                ? joy_bind_value(g_joy_bind[JB_HORN]) > 0
+                : (g_joy.on && pk != 3 && gk != 3 && (held & 1)
+                   && !joy_bind_is_used(joy_std_bind(JB_STD_A)))))
+            b |= 4;
     }
-    if (pk == 0) {
-        if (key_down(g_drive.keys[2]))
-            pedal = 5;
-        if (key_down(g_drive.keys[3]))
-            pedal = 0x3c;
-        if (pedal == 0x1e && g_joy.on)
-            pedal = (unsigned)(g_joy.pedal + 0x1e);
-    } else if (pk == 1)
-        pedal = (unsigned)(g_joy.pedal + 0x1e);
-    else if (pk == 3) {
-        if (held & 1)
-            pedal = 5;
-        if (held & 2)
-            pedal = 0x3c;
-    } else {
-        if (!mouse)
-            mouse_steer(mirrored);
-        mouse = 1;
-        if (g_mouse_btn == 1)
-            pedal = 5;
-        if (g_mouse_btn == 2)
-            pedal = 0x3c;
-    }
-    if (gk == 0) {
-        if (key_down(g_drive.keys[4]))
-            b = 1;
-        else if (key_down(g_drive.keys[5]))
-            b = 2;
-    } else if (gk == 3) {
-        if (held & 1)
-            b = 1;
-        else if (held & 2)
-            b = 2;
-    } else {
-        if (!mouse)
-            mouse_steer(mirrored);
-        if (g_mouse_btn == 1)
-            b |= 1;
-        else if (g_mouse_btn == 2)
-            b |= 2;
-    }
-    if (!b && g_joy.on)                    /* (the port's: a pad's shoulders) */
-        b = g_joy.extra & 1 ? 1 : g_joy.extra & 2 ? 2 : 0;
-    if (key_down(0x30) && key_down(0x13) && key_down(0x11) && g_cars[g_player]
-        && g_cars[g_player]->gearbox)
-        b |= 3;
-    if (key_down(g_drive.keys[6]) || (g_joy.on && (held & 8)))
-        b |= 8;
-    if (key_down(g_drive.keys[7]) || (g_joy.on && pk != 3 && gk != 3 && (held & 1)))
-        b |= 4;
     return b << 12 | pedal << 6 | steer;
 }
 

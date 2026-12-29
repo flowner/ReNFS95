@@ -3,6 +3,8 @@
 #ifndef RENFS_VIDEO_H
 #define RENFS_VIDEO_H
 
+#include <stddef.h>
+
 #define FB_MAX_W 640
 #define FB_MAX_H 480
 
@@ -88,6 +90,26 @@ void mouse_hide_os(int hide);
 int joy_device(int count[4], int *buttons);
 /* the SDL_Joystick read there (a pad's own), 0 none or a test's; for the force feedback */
 void *joy_sdl(void);
+
+/* Custom gamepad/joystick binding encoding (stored in renfs.cfg) */
+#define JB_NONE 0
+#define JB_BTN(b) (0x100 + (b))
+#define JB_AXIS_NEG(a) (0x200 + ((a) * 2))
+#define JB_AXIS_POS(a) (0x200 + ((a) * 2) + 1)
+#define JB_HAT(d) (0x300 + (d))  /* d: 0=Up, 1=Down, 2=Left, 3=Right */
+#define JB_IS_BTN(v) ((v) >= 0x100 && (v) < 0x200)
+#define JB_IS_AXIS(v) ((v) >= 0x200 && (v) < 0x300)
+#define JB_IS_HAT(v) ((v) >= 0x300 && (v) < 0x400)
+
+enum { JB_STD_A, JB_STD_B, JB_STD_X, JB_STD_Y, JB_STD_R1, JB_STD_L1, JB_STD_BACK };
+
+int joy_is_pad(void);
+int joy_bind_value(int bind);
+int joy_capture_baseline(int base[16], int *n_axes);
+int joy_any_input(const int base[16], int n_axes);
+int joy_poll_bind(const int base[16], int n_axes, int *cancelled);
+const char *joy_bind_name(int bind, char *buf, size_t n);
+int joy_std_bind(int std_btn);
 
 /* called at every retrace (the music is fed from it) */
 extern void (*g_retrace_hook)(void);

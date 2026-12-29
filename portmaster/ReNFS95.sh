@@ -28,7 +28,7 @@ cd "$DATADIR" || exit 1
 
 export SDL_GAMECONTROLLERCONFIG="$sdl_controllerconfig"
 
-$GPTOKEYB "renfs95" -c "$GAMEDIR/renfs95.gptk" &
+$GPTOKEYB "renfs95" &
 pm_platform_helper "$GAMEDIR/renfs95"
 
 "$GAMEDIR/renfs95" -home "$CONFDIR"

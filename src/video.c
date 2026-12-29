@@ -1124,6 +1124,28 @@ void *joy_sdl(void)
     return g_joy && SDL_JoystickGetAttached(g_joy) ? g_joy : 0;
 }
 
+static void joy_ensure_open(void)
+{
+    if (g_pad && !SDL_GameControllerGetAttached(g_pad)) {
+        SDL_GameControllerClose(g_pad);
+        g_pad = 0;
+    }
+    if (g_joy && !SDL_JoystickGetAttached(g_joy)) {
+        SDL_JoystickClose(g_joy);
+        g_joy = 0;
+    }
+    /* the first game controller or joystick with two axes (a keyboard's media keys may
+       be listed as a joystick too: one axis, many buttons); again when plugged in again */
+    for (int i = 0; !g_pad && !g_joy && i < SDL_NumJoysticks(); i++) {
+        if (SDL_IsGameController(i))
+            g_pad = SDL_GameControllerOpen(i);
+        else if ((g_joy = SDL_JoystickOpen(i)) && SDL_JoystickNumAxes(g_joy) < 2) {
+            SDL_JoystickClose(g_joy);
+            g_joy = 0;
+        }
+    }
+}
+
 int joy_device(int count[4], int *buttons)
 {
     const char *test = getenv("RENFS_JOY");
@@ -1151,24 +1173,7 @@ int joy_device(int count[4], int *buttons)
         count[3] = jc[3] >= 0 ? jc[3] : j & 0x10 ? 0 : 511;
         return 0xf;
     }
-    if (g_pad && !SDL_GameControllerGetAttached(g_pad)) {
-        SDL_GameControllerClose(g_pad);
-        g_pad = 0;
-    }
-    if (g_joy && !SDL_JoystickGetAttached(g_joy)) {
-        SDL_JoystickClose(g_joy);
-        g_joy = 0;
-    }
-    /* the first game controller or joystick with two axes (a keyboard's media keys may
-       be listed as a joystick too: one axis, many buttons); again when plugged in again */
-    for (int i = 0; !g_pad && !g_joy && i < SDL_NumJoysticks(); i++) {
-        if (SDL_IsGameController(i))
-            g_pad = SDL_GameControllerOpen(i);
-        else if ((g_joy = SDL_JoystickOpen(i)) && SDL_JoystickNumAxes(g_joy) < 2) {
-            SDL_JoystickClose(g_joy);
-            g_joy = 0;
-        }
-    }
+    joy_ensure_open();
     if (g_pad) {
         static const SDL_GameControllerButton b[6] = {
             SDL_CONTROLLER_BUTTON_A, SDL_CONTROLLER_BUTTON_B, SDL_CONTROLLER_BUTTON_X,
@@ -1220,6 +1225,328 @@ int joy_device(int count[4], int *buttons)
     if (hat & SDL_HAT_DOWN)
         count[1] = 511;
     return mask;
+}
+
+static int joy_disabled_for_test(void)
+{
+    return getenv("RENFS_JOY") || g_shot;
+}
+
+int joy_is_pad(void)
+{
+    if (joy_disabled_for_test())
+        return 0;
+    joy_ensure_open();
+    return g_pad != 0;
+}
+
+int joy_std_bind(int std_btn)
+{
+    if (joy_disabled_for_test())
+        return JB_NONE;
+    joy_ensure_open();
+    if (g_pad) {
+        switch (std_btn) {
+        case JB_STD_A: return JB_BTN(SDL_CONTROLLER_BUTTON_A);
+        case JB_STD_B: return JB_BTN(SDL_CONTROLLER_BUTTON_B);
+        case JB_STD_X: return JB_BTN(SDL_CONTROLLER_BUTTON_X);
+        case JB_STD_Y: return JB_BTN(SDL_CONTROLLER_BUTTON_Y);
+        case JB_STD_R1: return JB_BTN(SDL_CONTROLLER_BUTTON_RIGHTSHOULDER);
+        case JB_STD_L1: return JB_BTN(SDL_CONTROLLER_BUTTON_LEFTSHOULDER);
+        case JB_STD_BACK: return JB_BTN(SDL_CONTROLLER_BUTTON_BACK);
+        default: return JB_NONE;
+        }
+    }
+    if (g_joy) {
+        switch (std_btn) {
+        case JB_STD_A: return JB_BTN(0);
+        case JB_STD_B: return JB_BTN(1);
+        case JB_STD_X: return JB_BTN(2);
+        case JB_STD_Y: return JB_BTN(3);
+        case JB_STD_R1: return JB_BTN(4);
+        case JB_STD_L1: return JB_BTN(5);
+        default: return JB_NONE;
+        }
+    }
+    return JB_NONE;
+}
+
+int joy_bind_value(int bind)
+{
+    if (bind == JB_NONE || joy_disabled_for_test())
+        return 0;
+    joy_ensure_open();
+    if (g_pad) {
+        if (JB_IS_BTN(bind)) {
+            int b = bind - 0x100;
+            if (b >= 0 && b < SDL_CONTROLLER_BUTTON_MAX)
+                return SDL_GameControllerGetButton(g_pad, (SDL_GameControllerButton)b) ? 32767 : 0;
+            return 0;
+        }
+        if (JB_IS_AXIS(bind)) {
+            int a = (bind - 0x200) >> 1;
+            int pos = (bind - 0x200) & 1;
+            if (a < 0 || a >= SDL_CONTROLLER_AXIS_MAX)
+                return 0;
+            int v = SDL_GameControllerGetAxis(g_pad, (SDL_GameControllerAxis)a);
+            if (a == SDL_CONTROLLER_AXIS_TRIGGERLEFT || a == SDL_CONTROLLER_AXIS_TRIGGERRIGHT) {
+                if (!pos)
+                    return 0;
+                if (v < 2000)
+                    return 0;
+                return v > 32767 ? 32767 : (v - 2000) * 32767 / (32767 - 2000);
+            }
+            int mag = pos ? v : -v;
+            if (mag < 4900)
+                return 0;
+            return mag > 32767 ? 32767 : (mag - 4900) * 32767 / (32767 - 4900);
+        }
+        if (JB_IS_HAT(bind)) {
+            int d = bind - 0x300;
+            static const SDL_GameControllerButton hb[4] = {
+                SDL_CONTROLLER_BUTTON_DPAD_UP, SDL_CONTROLLER_BUTTON_DPAD_DOWN,
+                SDL_CONTROLLER_BUTTON_DPAD_LEFT, SDL_CONTROLLER_BUTTON_DPAD_RIGHT
+            };
+            if (d >= 0 && d < 4)
+                return SDL_GameControllerGetButton(g_pad, hb[d]) ? 32767 : 0;
+            return 0;
+        }
+        return 0;
+    }
+    if (g_joy) {
+        if (JB_IS_BTN(bind)) {
+            int b = bind - 0x100;
+            if (b >= 0 && b < SDL_JoystickNumButtons(g_joy))
+                return SDL_JoystickGetButton(g_joy, b) ? 32767 : 0;
+            return 0;
+        }
+        if (JB_IS_AXIS(bind)) {
+            int a = (bind - 0x200) >> 1;
+            int pos = (bind - 0x200) & 1;
+            if (a < 0 || a >= SDL_JoystickNumAxes(g_joy))
+                return 0;
+            int v = SDL_JoystickGetAxis(g_joy, a);
+            int mag = pos ? v : -v;
+            if (mag < 4900)
+                return 0;
+            return mag > 32767 ? 32767 : (mag - 4900) * 32767 / (32767 - 4900);
+        }
+        if (JB_IS_HAT(bind)) {
+            int d = bind - 0x300;
+            if (SDL_JoystickNumHats(g_joy) > 0 && d >= 0 && d < 4) {
+                static const Uint8 hm[4] = { SDL_HAT_UP, SDL_HAT_DOWN, SDL_HAT_LEFT, SDL_HAT_RIGHT };
+                return (SDL_JoystickGetHat(g_joy, 0) & hm[d]) ? 32767 : 0;
+            }
+            return 0;
+        }
+    }
+    return 0;
+}
+
+int joy_capture_baseline(int base[16], int *n_axes)
+{
+    for (int i = 0; i < 16; i++)
+        base[i] = 0;
+    *n_axes = 0;
+    if (joy_disabled_for_test())
+        return 0;
+    joy_ensure_open();
+    if (g_pad) {
+        *n_axes = SDL_CONTROLLER_AXIS_MAX < 16 ? SDL_CONTROLLER_AXIS_MAX : 16;
+        return 1;
+    }
+    if (g_joy) {
+        int n = SDL_JoystickNumAxes(g_joy);
+        if (n > 16)
+            n = 16;
+        for (int i = 0; i < n; i++)
+            base[i] = SDL_JoystickGetAxis(g_joy, i);
+        *n_axes = n;
+        return 1;
+    }
+    return 0;
+}
+
+int joy_any_input(const int base[16], int n_axes)
+{
+    if (joy_disabled_for_test())
+        return 0;
+    joy_ensure_open();
+    if (g_pad) {
+        for (int b = 0; b < SDL_CONTROLLER_BUTTON_MAX; b++) {
+            if (b == SDL_CONTROLLER_BUTTON_GUIDE)
+                continue;
+            if (SDL_GameControllerGetButton(g_pad, (SDL_GameControllerButton)b))
+                return 1;
+        }
+        int limit = n_axes < SDL_CONTROLLER_AXIS_MAX ? n_axes : SDL_CONTROLLER_AXIS_MAX;
+        for (int a = 0; a < limit; a++) {
+            int v = SDL_GameControllerGetAxis(g_pad, (SDL_GameControllerAxis)a);
+            if (a == SDL_CONTROLLER_AXIS_TRIGGERLEFT || a == SDL_CONTROLLER_AXIS_TRIGGERRIGHT) {
+                if (v > 16384)
+                    return 1;
+            } else if (v - base[a] > 16384 || v - base[a] < -16384) {
+                return 1;
+            }
+        }
+        return 0;
+    }
+    if (g_joy) {
+        int nb = SDL_JoystickNumButtons(g_joy);
+        if (nb > 32)
+            nb = 32;
+        for (int b = 0; b < nb; b++)
+            if (SDL_JoystickGetButton(g_joy, b))
+                return 1;
+        if (SDL_JoystickNumHats(g_joy) > 0 && SDL_JoystickGetHat(g_joy, 0) != SDL_HAT_CENTERED)
+            return 1;
+        int na = SDL_JoystickNumAxes(g_joy);
+        if (na > n_axes)
+            na = n_axes;
+        if (na > 16)
+            na = 16;
+        for (int a = 0; a < na; a++) {
+            int d = SDL_JoystickGetAxis(g_joy, a) - base[a];
+            if (d > 16384 || d < -16384)
+                return 1;
+        }
+        return 0;
+    }
+    return 0;
+}
+
+int joy_poll_bind(const int base[16], int n_axes, int *cancelled)
+{
+    if (cancelled)
+        *cancelled = 0;
+    if (joy_disabled_for_test())
+        return JB_NONE;
+    joy_ensure_open();
+    if (g_pad) {
+        if (SDL_GameControllerGetButton(g_pad, SDL_CONTROLLER_BUTTON_START)) {
+            if (cancelled)
+                *cancelled = 1;
+            return JB_NONE;
+        }
+        for (int b = 0; b < SDL_CONTROLLER_BUTTON_MAX; b++) {
+            if (b == SDL_CONTROLLER_BUTTON_GUIDE || b == SDL_CONTROLLER_BUTTON_START)
+                continue;
+            if (SDL_GameControllerGetButton(g_pad, (SDL_GameControllerButton)b))
+                return JB_BTN(b);
+        }
+        int limit = n_axes < SDL_CONTROLLER_AXIS_MAX ? n_axes : SDL_CONTROLLER_AXIS_MAX;
+        for (int a = 0; a < limit; a++) {
+            int v = SDL_GameControllerGetAxis(g_pad, (SDL_GameControllerAxis)a);
+            if (a == SDL_CONTROLLER_AXIS_TRIGGERLEFT || a == SDL_CONTROLLER_AXIS_TRIGGERRIGHT) {
+                if (v > 16384)
+                    return JB_AXIS_POS(a);
+            } else {
+                int d = v - base[a];
+                if (d < -16384)
+                    return JB_AXIS_NEG(a);
+                if (d > 16384)
+                    return JB_AXIS_POS(a);
+            }
+        }
+        return JB_NONE;
+    }
+    if (g_joy) {
+        int nb = SDL_JoystickNumButtons(g_joy);
+        if (nb > 32)
+            nb = 32;
+        for (int b = 0; b < nb; b++)
+            if (SDL_JoystickGetButton(g_joy, b))
+                return JB_BTN(b);
+        if (SDL_JoystickNumHats(g_joy) > 0) {
+            Uint8 hat = SDL_JoystickGetHat(g_joy, 0);
+            if (hat & SDL_HAT_UP)
+                return JB_HAT(0);
+            if (hat & SDL_HAT_DOWN)
+                return JB_HAT(1);
+            if (hat & SDL_HAT_LEFT)
+                return JB_HAT(2);
+            if (hat & SDL_HAT_RIGHT)
+                return JB_HAT(3);
+        }
+        int na = SDL_JoystickNumAxes(g_joy);
+        if (na > n_axes)
+            na = n_axes;
+        if (na > 16)
+            na = 16;
+        for (int a = 0; a < na; a++) {
+            int d = SDL_JoystickGetAxis(g_joy, a) - base[a];
+            if (d < -16384)
+                return JB_AXIS_NEG(a);
+            if (d > 16384)
+                return JB_AXIS_POS(a);
+        }
+    }
+    return JB_NONE;
+}
+
+const char *joy_bind_name(int bind, char *buf, size_t n)
+{
+    if (!buf || n == 0)
+        return "";
+    buf[0] = 0;
+    if (bind == JB_NONE) {
+        snprintf(buf, n, "-");
+        return buf;
+    }
+    if (g_pad || !g_joy) {
+        if (JB_IS_BTN(bind)) {
+            int b = bind - 0x100;
+            switch (b) {
+            case SDL_CONTROLLER_BUTTON_A: snprintf(buf, n, "A"); return buf;
+            case SDL_CONTROLLER_BUTTON_B: snprintf(buf, n, "B"); return buf;
+            case SDL_CONTROLLER_BUTTON_X: snprintf(buf, n, "X"); return buf;
+            case SDL_CONTROLLER_BUTTON_Y: snprintf(buf, n, "Y"); return buf;
+            case SDL_CONTROLLER_BUTTON_BACK: snprintf(buf, n, "Select"); return buf;
+            case SDL_CONTROLLER_BUTTON_GUIDE: snprintf(buf, n, "Guide"); return buf;
+            case SDL_CONTROLLER_BUTTON_START: snprintf(buf, n, "Start"); return buf;
+            case SDL_CONTROLLER_BUTTON_LEFTSTICK: snprintf(buf, n, "L3"); return buf;
+            case SDL_CONTROLLER_BUTTON_RIGHTSTICK: snprintf(buf, n, "R3"); return buf;
+            case SDL_CONTROLLER_BUTTON_LEFTSHOULDER: snprintf(buf, n, "L1"); return buf;
+            case SDL_CONTROLLER_BUTTON_RIGHTSHOULDER: snprintf(buf, n, "R1"); return buf;
+            case SDL_CONTROLLER_BUTTON_DPAD_UP: snprintf(buf, n, "D-Up"); return buf;
+            case SDL_CONTROLLER_BUTTON_DPAD_DOWN: snprintf(buf, n, "D-Down"); return buf;
+            case SDL_CONTROLLER_BUTTON_DPAD_LEFT: snprintf(buf, n, "D-Left"); return buf;
+            case SDL_CONTROLLER_BUTTON_DPAD_RIGHT: snprintf(buf, n, "D-Right"); return buf;
+            default: snprintf(buf, n, "Btn%d", b + 1); return buf;
+            }
+        }
+        if (JB_IS_AXIS(bind)) {
+            int a = (bind - 0x200) >> 1;
+            int pos = (bind - 0x200) & 1;
+            switch (a) {
+            case SDL_CONTROLLER_AXIS_LEFTX: snprintf(buf, n, pos ? "LS-R" : "LS-L"); return buf;
+            case SDL_CONTROLLER_AXIS_LEFTY: snprintf(buf, n, pos ? "LS-D" : "LS-U"); return buf;
+            case SDL_CONTROLLER_AXIS_RIGHTX: snprintf(buf, n, pos ? "RS-R" : "RS-L"); return buf;
+            case SDL_CONTROLLER_AXIS_RIGHTY: snprintf(buf, n, pos ? "RS-D" : "RS-U"); return buf;
+            case SDL_CONTROLLER_AXIS_TRIGGERLEFT: snprintf(buf, n, "L2"); return buf;
+            case SDL_CONTROLLER_AXIS_TRIGGERRIGHT: snprintf(buf, n, "R2"); return buf;
+            default: snprintf(buf, n, "Ax%d%c", a, pos ? '+' : '-'); return buf;
+            }
+        }
+    }
+    if (JB_IS_BTN(bind)) {
+        snprintf(buf, n, "Btn%d", (bind - 0x100) + 1);
+        return buf;
+    }
+    if (JB_IS_AXIS(bind)) {
+        int a = (bind - 0x200) >> 1;
+        int pos = (bind - 0x200) & 1;
+        snprintf(buf, n, "Ax%d%c", a, pos ? '+' : '-');
+        return buf;
+    }
+    if (JB_IS_HAT(bind)) {
+        static const char *const hn[4] = { "Hat-U", "Hat-D", "Hat-L", "Hat-R" };
+        int d = bind - 0x300;
+        snprintf(buf, n, "%s", (d >= 0 && d < 4) ? hn[d] : "Hat");
+        return buf;
+    }
+    snprintf(buf, n, "?");
+    return buf;
 }
 
 void mouse_place(int x, int y)

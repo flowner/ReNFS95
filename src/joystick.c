@@ -9,6 +9,50 @@
 #include <string.h>
 
 joystick g_joy;
+int g_joy_bind[JB_ACTION_COUNT];
+
+static const char *const g_joy_bind_names[JB_ACTION_COUNT] = {
+    "joy_left", "joy_right", "joy_accel", "joy_brake",
+    "joy_shift_up", "joy_shift_down",
+    "joy_camera", "joy_handbrake", "joy_horn"
+};
+
+static void cal_finish(void);
+
+void joy_binds_load(void)
+{
+    for (int i = 0; i < JB_ACTION_COUNT; i++)
+        g_joy_bind[i] = files_cfg_get(g_joy_bind_names[i], 0);
+}
+
+void joy_binds_save(void)
+{
+    for (int i = 0; i < JB_ACTION_COUNT; i++)
+        files_cfg_set(g_joy_bind_names[i], g_joy_bind[i]);
+}
+
+int joy_bind_is_used(int bind)
+{
+    if (!bind)
+        return 0;
+    for (int i = 0; i < JB_ACTION_COUNT; i++)
+        if (g_joy_bind[i] == bind)
+            return 1;
+    return 0;
+}
+
+void joy_ensure_calibrated(void)
+{
+    int *c = g_joy.cal;
+
+    if (!g_joy.present || g_joy.on)
+        return;
+    c[JC_X_MIN] = c[JC_Y_MIN] = c[JC_T_MIN] = c[JC_B_MIN] = 0;
+    c[JC_X_MID] = c[JC_Y_MID] = c[JC_T_MID] = 256;
+    c[JC_X_MAX] = c[JC_Y_MAX] = c[JC_T_MAX] = c[JC_B_MAX] = 511;
+    cal_finish();
+    g_joy.on = 1;
+}
 
 static void cal_path(char *path, size_t n)
 {
@@ -86,6 +130,7 @@ void joy_startup(void)
 {
     int count[4], b, mask;
 
+    joy_binds_load();
     memset(&g_joy, 0, sizeof g_joy);
     mask = joy_device(count, &b);          /* (EA's 0x94fa8: the axes that answer) */
     if (mask == 0)

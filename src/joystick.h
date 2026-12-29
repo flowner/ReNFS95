@@ -49,4 +49,17 @@ int joy_menu_key(void);
    (0x15d126) */
 void fe_joystick_calibrate(int from_menu, int race_menu);
 
+/* Custom per-action gamepad/joystick bindings (stored in renfs.cfg) */
+enum {
+    JB_LEFT, JB_RIGHT, JB_ACCEL, JB_BRAKE,
+    JB_SHIFT_UP, JB_SHIFT_DOWN,
+    JB_CAMERA, JB_HANDBRAKE, JB_HORN,
+    JB_ACTION_COUNT
+};
+extern int g_joy_bind[JB_ACTION_COUNT];
+void joy_binds_load(void);
+void joy_binds_save(void);
+int joy_bind_is_used(int bind);
+void joy_ensure_calibrated(void);
+
 #endif

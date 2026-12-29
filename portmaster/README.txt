@@ -1,4 +1,4 @@
-ReNFS95 1.1.1 for PortMaster (aarch64)
+ReNFS95 1.1.2 for PortMaster (aarch64)
 =====================================
 
 Native SDL2 port of The Need for Speed (1995, MS-DOS), based on ReNFS.
@@ -19,17 +19,18 @@ INSTALL
      If a disc image is found on first launch, ReNFS95 extracts it automatically.
   3. Launch ReNFS95 from PortMaster.
 
-CONTROLS (gptokeyb default)
+CONTROLS (native SDL2 gamepad; rebindable in Options -> Controls Setup)
   D-pad / Left stick : Steer / menu navigation
-  A / R2             : Accelerate
-  B / L2             : Brake
-  L1 / R1            : Gear down / Gear up
-  X                  : Change camera
-  Y                  : Handbrake
-  L3                 : Horn
-  R3                 : Pause
-  Start              : Enter / Confirm
-  Select             : Map
+  A / B              : Confirm / Select in menus (customizable in-game)
+  Start              : Back / Pause / Cancel rebind
+  Select             : Map (when not rebound)
+  L1 / R1            : Gear down / Gear up (default when not rebound)
+  X                  : Change camera (default when not rebound)
+  Y                  : Handbrake (default when not rebound)
+  Note: Go to Options -> Controls Setup, highlight any control, press A/Enter
+        (or click the binding area), and press the desired gamepad button,
+        D-pad direction, trigger, analog stick axis, or keyboard key.
+        Use Left/Right or click the row name to cycle Keyboard/Joystick/Mouse.
 
 NEW FEATURES
   - Support for the original 1995 The Need for Speed DOS release (TNFS.EXE)

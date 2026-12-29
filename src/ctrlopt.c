@@ -98,7 +98,8 @@ static void row_text(int r)
     static const char *const kind_de[6] = { "Keyboard", "Links/Rechts", "Hoch/Runter",
                                             "Taste1/Taste2", "Links/Rechts", "Taste1/Taste2" };
     static const int single[3] = { C_CAMERA, C_HANDBRAKE, C_HORN };
-    char a[16];
+    static const int jsingle[3] = { JB_CAMERA, JB_HANDBRAKE, JB_HORN };
+    char a[24], b[24];
 
     if (r < 3) {
         int kind = cw(C_STEERING + 2 * r);
@@ -106,11 +107,22 @@ static void row_text(int r)
             snprintf(a, sizeof a, "%s", key_name(cw(C_LEFT + 4 * r) & 0xffff));
             snprintf(g_rows[r], sizeof g_rows[r], "%s/%s", a,
                      key_name(cw(C_LEFT + 4 * r + 2) & 0xffff));
+        } else if (kind >= 1 && kind <= 3 && (g_joy_bind[2 * r] || g_joy_bind[2 * r + 1])) {
+            joy_bind_name(g_joy_bind[2 * r], a, sizeof a);
+            joy_bind_name(g_joy_bind[2 * r + 1], b, sizeof b);
+            snprintf(g_rows[r], sizeof g_rows[r], "%s/%s", a, b);
         } else
             snprintf(g_rows[r], sizeof g_rows[r], "%s",
                      (g_german ? kind_de : kind_en)[kind >= 0 && kind < 6 ? kind : 0]);
-    } else
-        snprintf(g_rows[r], sizeof g_rows[r], "%s", key_name(cw(single[r - 3]) & 0xffff));
+    } else {
+        int jb = g_joy_bind[jsingle[r - 3]];
+        if (jb) {
+            joy_bind_name(jb, b, sizeof b);
+            snprintf(g_rows[r], sizeof g_rows[r], "%s / %s",
+                     key_name(cw(single[r - 3]) & 0xffff), b);
+        } else
+            snprintf(g_rows[r], sizeof g_rows[r], "%s", key_name(cw(single[r - 3]) & 0xffff));
+    }
 }
 
 /* the pictures of the three controls' kinds, dark and lit (0x229e4 ..): the keyboard,
@@ -162,25 +174,39 @@ static void clear_row(int r)
         memcpy(g_fb + y * g_fb_w + 400, s.pixels + y * s.w + 400, 240);
 }
 
-/* 0x7390c: two controls of the same kind, or two of the nine on one key */
+/* 0x7390c: two controls of the same kind, or two of the nine on one key or joystick input */
 static int conflict(void)
 {
-    int st = cw(C_STEERING), pe = cw(C_PEDALS), sh = cw(C_SHIFT), k[9], hit = 0;
+    int st = cw(C_STEERING), pe = cw(C_PEDALS), sh = cw(C_SHIFT), k[9], jb[9], hit = 0;
 
-    if ((st && pe && st == pe) || (st && sh && st == sh) || (sh && pe && sh == pe))
+    if ((st && pe && st == pe) || (st && sh && st == sh))
         hit = 1;
+    if (sh && pe && sh == pe) {
+        int pe_custom = g_joy_bind[JB_ACCEL] || g_joy_bind[JB_BRAKE];
+        int sh_custom = g_joy_bind[JB_SHIFT_UP] || g_joy_bind[JB_SHIFT_DOWN];
+        if (pe == 5 || (pe == 3 && !pe_custom && !sh_custom))
+            hit = 1;
+    }
     for (int r = 0; r < 3; r++) {
         int kind = cw(C_STEERING + 2 * r);
         k[2 * r] = kind ? 2 * r : cw(C_LEFT + 4 * r);
         k[2 * r + 1] = kind ? 2 * r + 1 : cw(C_LEFT + 4 * r + 2);
+        jb[2 * r] = (kind >= 1 && kind <= 3) ? g_joy_bind[2 * r] : 0;
+        jb[2 * r + 1] = (kind >= 1 && kind <= 3) ? g_joy_bind[2 * r + 1] : 0;
     }
     k[6] = cw(C_HANDBRAKE);
     k[7] = cw(C_CAMERA);
     k[8] = cw(C_HORN);
+    jb[6] = g_joy_bind[JB_HANDBRAKE];
+    jb[7] = g_joy_bind[JB_CAMERA];
+    jb[8] = g_joy_bind[JB_HORN];
     for (int i = 0; i < 9; i++)
-        for (int j = i + 1; j < 9; j++)
+        for (int j = i + 1; j < 9; j++) {
             if (k[i] == k[j])
                 hit = 1;
+            if (jb[i] && jb[i] == jb[j])
+                hit = 1;
+        }
     return hit;
 }
 
@@ -205,38 +231,68 @@ static int key_typed(int scan)
     return v & 0x80 ? (v & 0x7f) << 8 : v;
 }
 
-/* 0x733a0: the next key, once every key is let go; 0 for Esc or the right button. The
-   keys the race keeps for itself and those without a name are not taken; letters come
-   in capitals */
-static int new_key(void)
+static void wait_all_released(void)
+{
+    int base[16], n_axes = 0;
+
+    joy_capture_baseline(base, &n_axes);
+    while (!g_quit && (fe_read_keys() || joy_any_input(base, n_axes)))
+        video_retrace();
+}
+
+/* 0x733a0: the next key or gamepad/joystick input, once every input is let go.
+   allow_kind: 0 = keyboard or gamepad, 1 = keyboard only, 2 = gamepad only.
+   Returns 1 on capture (*out_type 1=keyboard, 2=gamepad), 0 on cancel (Esc / Start /
+   right mouse button). */
+static int new_input(int allow_kind, int *out_type, int *out_code)
 {
     static const unsigned char refused[] = { 0x3e, 0x3f, 0x40, 0x5e, 0x5f, 0x70, 0x7b, 0x7c,
         0x7d, 0x7e, 0x6d, 0x4d, 0x50, 0x28, 0x29, 0x2a, 0x2b, 0x3a, 0x3c, 0x2d, 0x09, 0x21,
         0x22, 0x23, 0x24, 0x25, 0x26 };
+    int base[16], n_axes = 0;
 
-    while (fe_read_keys() && !g_quit)
+    *out_type = 0;
+    *out_code = 0;
+    joy_capture_baseline(base, &n_axes);
+    while ((fe_read_keys() || joy_any_input(base, n_axes)) && !g_quit)
         video_retrace();
     fe_flush_keys();                       /* (0x84358) */
+    joy_capture_baseline(base, &n_axes);
     ticksince();
     while (!g_quit) {
-        int k = 0;
+        int k = 0, cancelled = 0, jb = 0;
         video_retrace();
         if (g_mouse_active)
             fe_mouse_read();
+        if (allow_kind != 1) {
+            jb = joy_poll_bind(base, n_axes, &cancelled);
+            if (cancelled)
+                return 0;
+            if (jb != JB_NONE) {
+                *out_type = 2;
+                *out_code = jb;
+                return 1;
+            }
+        }
         if (!key_down(0x2a) && !key_down(0x36))   /* nothing while Shift is held */
             k = key_typed(scan_get());
-        if (k < 0x100 && memchr(refused, k, sizeof refused))
-            k = 0;
         if (k == 0x1b || g_mouse_buttons == 2)
             return 0;
+        if (allow_kind == 2)
+            continue;
+        if (k < 0x100 && memchr(refused, k, sizeof refused))
+            k = 0;
         if (g_german && (k == 0x3c || k == 0x3e || k == 0x5e || k == 0x60))
             k = 0;
         if (k >= 'a' && k <= 'z')
             k -= 0x20;
         if (g_german)
             k = k == 0x84 ? 0x8e : k == 0x94 ? 0x99 : k == 0x81 ? 0x9a : k;
-        if (k && *key_name(k))
-            return k;
+        if (k && *key_name(k)) {
+            *out_type = 1;
+            *out_code = k;
+            return 1;
+        }
     }
     return 0;
 }
@@ -255,29 +311,67 @@ static void conflict_shown(void)
     art("conb");
 }
 
-/* Enter on a control of two keys: each asked for in turn ("Enter key for left..."), the
-   first shown beside the second's cursor; again until they conflict with nothing */
+/* Enter/Space on a control of two inputs: each asked for in turn, either keyboard or
+   gamepad/joystick; again until they conflict with nothing */
 static void two_keys(int r)
 {
     static const char *const ask[3][2] = { { "ensl", "ensr" }, { "enac", "enbr" },
                                            { "enup", "endn" } };
-    int at = C_LEFT + 4 * r, again, k;
-    char t[40];
+    int kind_at = C_STEERING + 2 * r;
+    int at = C_LEFT + 4 * r, again, type, code;
+    int old_kind = cw(kind_at), old_k0 = cw(at), old_k1 = cw(at + 2);
+    int old_j0 = g_joy_bind[2 * r], old_j1 = g_joy_bind[2 * r + 1];
+    char t[48], jn[24];
 
     fe_mouse_hide();
-    art(kind_art(r, 1));                   /* (the keyboard's, lit) */
+    art(kind_art(r, 1));
     do {
         again = 0;
         clear_row(r);
         art(ask[r][0]);
         fe_button_text("_", 400, text_y[r]);
-        if ((k = new_key()) != 0)
-            config_set_word(at, k);
-        art(ask[r][1]);
-        snprintf(t, sizeof t, "%s/_", key_name(cw(at) & 0xffff));
-        fe_button_text(t, 400, text_y[r]);
-        if ((k = new_key()) != 0)
-            config_set_word(at + 2, k);
+        if (!new_input(0, &type, &code)) {
+            config_set_word(kind_at, old_kind);
+            config_set_word(at, old_k0);
+            config_set_word(at + 2, old_k1);
+            g_joy_bind[2 * r] = old_j0;
+            g_joy_bind[2 * r + 1] = old_j1;
+            wait_all_released();
+            fe_mouse_save();
+            return;
+        }
+        if (type == 1) {
+            config_set_word(kind_at, 0);
+            config_set_word(at, code);
+            art(ask[r][1]);
+            snprintf(t, sizeof t, "%s/_", key_name(cw(at) & 0xffff));
+            fe_button_text(t, 400, text_y[r]);
+            if (new_input(1, &type, &code))
+                config_set_word(at + 2, code);
+        } else {
+            g_joy_bind[2 * r] = code;
+            art(ask[r][1]);
+            joy_bind_name(code, jn, sizeof jn);
+            snprintf(t, sizeof t, "%s/_", jn);
+            fe_button_text(t, 400, text_y[r]);
+            if (new_input(2, &type, &code))
+                g_joy_bind[2 * r + 1] = code;
+            else if (g_joy_bind[2 * r + 1] == JB_NONE) {
+                g_joy_bind[2 * r] = old_j0;
+                config_set_word(kind_at, old_kind);
+                wait_all_released();
+                fe_mouse_save();
+                return;
+            }
+            if (r == STEERING)
+                config_set_word(kind_at, 1);
+            else if (r == PEDALS)
+                config_set_word(kind_at,
+                                (JB_IS_AXIS(g_joy_bind[2 * r]) || JB_IS_AXIS(g_joy_bind[2 * r + 1])) ? 2 : 3);
+            else
+                config_set_word(kind_at, 3);
+            joy_ensure_calibrated();
+        }
         row_text(r);
         fe_button_text(g_rows[r], 400, text_y[r]);
         if (conflict()) {
@@ -286,13 +380,15 @@ static void two_keys(int r)
         }
         fe_mouse_save();
     } while (again && !g_quit);
+    wait_all_released();
 }
 
-/* Enter on the camera's, the handbrake's or the horn's key ("Enter key...") */
+/* Enter/Space/click on the camera's, the handbrake's or the horn's input */
 static void one_key(int r)
 {
     static const int at[3] = { C_CAMERA, C_HANDBRAKE, C_HORN };
-    int again, k;
+    static const int jslot[3] = { JB_CAMERA, JB_HANDBRAKE, JB_HORN };
+    int again, type, code;
 
     fe_mouse_hide();
     do {
@@ -300,8 +396,14 @@ static void one_key(int r)
         clear_row(r);
         art("enhb");
         fe_button_text("_", 400, text_y[r]);
-        if ((k = new_key()) != 0)
-            config_set_word(at[r - 3], k);
+        if (new_input(0, &type, &code)) {
+            if (type == 1)
+                config_set_word(at[r - 3], code);
+            else if (type == 2) {
+                g_joy_bind[jslot[r - 3]] = code;
+                joy_ensure_calibrated();
+            }
+        }
         row_text(r);
         fe_button_text(g_rows[r], 400, text_y[r]);
         if (conflict()) {
@@ -310,6 +412,7 @@ static void one_key(int r)
         }
         fe_mouse_save();
     } while (again && !g_quit);
+    wait_all_released();
 }
 
 /* Space or a click on a control's name: the next kind the machine has (0x240c1,
@@ -359,12 +462,14 @@ static void place(int sel)
 int fe_controls_setup(int race_menu)
 {
     unsigned char pal[768], black[768], keep[CONTROLS_SIZE];
+    int keep_joy[JB_ACTION_COUNT];
     char path[256];
     int sel = STEERING, redraw = 1, first = 1, changed = 0, done = 0, ready = 1, released = 1;
-    int k;
+    int k, cancelled = 0;
     unsigned held = 0;
 
     memcpy(keep, g_config + CONTROLS, sizeof keep);
+    memcpy(keep_joy, g_joy_bind, sizeof keep_joy);
     memset(black, 0, sizeof black);
     memset(g_fb, 0, (size_t)g_fb_w * g_fb_h);     /* (0x72600) */
     place(sel);
@@ -452,23 +557,25 @@ int fe_controls_setup(int race_menu)
                 case STEERING:
                 case PEDALS:
                 case SHIFT:
-                    /* Space or the name: the next kind; Enter or the keys: new keys */
-                    ask = on_keys;
-                    if (!on_keys && k != 0x0d)
+                    /* Mouse click on the name/icon: cycle kind; Space/Enter or click on
+                       the bindings area: capture new keyboard or gamepad bindings */
+                    if (g_mouse_buttons == 1 && !on_keys) {
                         ask = next_kind(sel);
-                    settimeout(12000);
-                    if (cw(C_STEERING + 2 * sel) == 0 && (ask || k == 0x0d))
+                        settimeout(12000);
+                        if (cw(C_STEERING + 2 * sel) == 0 && ask)
+                            two_keys(sel);
+                    } else {
+                        settimeout(12000);
                         two_keys(sel);
+                    }
                     redraw = 1;
                     break;
                 case CAMERA:
                 case HANDBRAKE:
                 case HORN:
                     fe_style(1);
-                    if (on_keys || k == 0x0d) {
-                        one_key(sel);
-                        redraw = 1;
-                    }
+                    one_key(sel);
+                    redraw = 1;
                     break;
                 case CALIBRATE:            /* fe_joystick_calibrate 0x4c6b0 (0x25145) */
                     pal_fade_down(0, 256);
@@ -486,14 +593,15 @@ int fe_controls_setup(int race_menu)
                     break;
                 case CANCEL:
                     memcpy(g_config + CONTROLS, keep, sizeof keep);
+                    memcpy(g_joy_bind, keep_joy, sizeof keep_joy);
+                    cancelled = 1;
                     /* fall through */
                 case DONE:
                     done = 1;
                     break;
                 }
                 settimeout(12000);
-                while (fe_read_keys() && !g_quit)
-                    video_retrace();
+                wait_all_released();
                 if (!g_mouse_active)
                     place(sel);
             }
@@ -503,6 +611,8 @@ int fe_controls_setup(int race_menu)
         } else if (k && ready) {
             if (k == 0x1b) {               /* as Cancel */
                 memcpy(g_config + CONTROLS, keep, sizeof keep);
+                memcpy(g_joy_bind, keep_joy, sizeof keep_joy);
+                cancelled = 1;
                 fe_play_sound(0x48);
                 done = 1;
             } else if (k == 0x4800) {      /* up: from Cancel as from Done, round to Done */
@@ -526,6 +636,14 @@ int fe_controls_setup(int race_menu)
                 sel = sel == DONE ? CANCEL : DONE;
                 place(sel);
                 changed = 1;
+            } else if ((k == 0x4b00 || k == 0x4d00) && sel <= SHIFT) {
+                int ask = next_kind(sel);
+                fe_play_sound(0x48);
+                settimeout(12000);
+                if (cw(C_STEERING + 2 * sel) == 0 && ask)
+                    two_keys(sel);
+                redraw = 1;
+                wait_all_released();
             }
             ready = 0;
             held = 0;
@@ -541,6 +659,8 @@ int fe_controls_setup(int race_menu)
             done = 1;
         }
     }
+    if (!cancelled)
+        joy_binds_save();
     pal_fade_down(0, 256);
     fsh_free(&g_art);
     fe_mouse_save();

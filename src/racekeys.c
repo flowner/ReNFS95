@@ -83,7 +83,10 @@ void race_keys(race_camera *cam)
     static const int drawn[3] = { 0x1c, 0xe, 9 };
     int n;
 
-    if (!key_down(g_rkeys.view_key) && !(g_joy.on && (g_joy.held & 4))) {
+    if (!key_down(g_rkeys.view_key)
+        && !(g_joy_bind[JB_CAMERA]
+             ? joy_bind_value(g_joy_bind[JB_CAMERA]) > 0
+             : (g_joy.on && (g_joy.held & 4) && !joy_bind_is_used(joy_std_bind(JB_STD_X))))) {
         /* (the view key, or the joystick's third button) */
         if (!key_down(K_ALT) || !key_down(K_CTRL))
             g_rkeys.view_up = 1;

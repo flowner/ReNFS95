@@ -1413,10 +1413,13 @@ static void hud_keys(void)
             g_keys_up = 0;
         }
     } else if (key_down(g_drive.map_key)   /* M: the settings' +0x5f4e, or the
-                                              joystick's second button when the pedals
-                                              and gears are not on its buttons */
+                                              joystick's second button / Select when not
+                                              rebound to another action */
                || (g_joy.on && g_drive.pedal_kind[g_player] != 3
-                   && g_drive.gear_kind[g_player] != 3 && (g_joy.held & 2))) {
+                   && g_drive.gear_kind[g_player] != 3 && (g_joy.held & 2)
+                   && !joy_bind_is_used(joy_std_bind(JB_STD_B)))
+               || (joy_bind_value(joy_std_bind(JB_STD_BACK)) > 0
+                   && !joy_bind_is_used(joy_std_bind(JB_STD_BACK)))) {
         if (g_keys_up) {
             g_hud.map = 1 - g_hud.map;
             if (!g_hud.map) {
