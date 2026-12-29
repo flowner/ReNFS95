@@ -319,7 +319,7 @@ void video_get_resolution(int *w, int *h, int *fullscreen)
     if (h)
         *h = g_win_h;
     if (fullscreen)
-        *fullscreen = g_win ? window_full() : files_cfg_get("fullscreen", 0);
+        *fullscreen = g_win ? window_full() : files_cfg_get("fullscreen", 1);
 }
 
 void video_set_resolution(int w, int h, int fullscreen)
@@ -363,7 +363,7 @@ int video_init(const char *shot, int shot_frames)
         fprintf(stderr, "SDL: %s\n", SDL_GetError());
         return 0;
     }
-    if (!shot && files_cfg_get("fullscreen", 0))
+    if (!shot && files_cfg_get("fullscreen", 1))
         apply_display_mode(g_win_w, g_win_h, 1);
     SDL_StartTextInput();                  /* the characters typed, for the names */
     g_ren = SDL_CreateRenderer(g_win, -1, shot ? SDL_RENDERER_SOFTWARE : SDL_RENDERER_PRESENTVSYNC);
@@ -756,7 +756,7 @@ static void poll(void)
                    && !g_shot) {
             /* the whole screen or a window chosen some other way (macOS's own): kept too */
             int full = window_full();
-            if (full != files_cfg_get("fullscreen", 0))
+            if (full != files_cfg_get("fullscreen", 1))
                 files_cfg_set("fullscreen", full);
         } else if (e.type == SDL_KEYDOWN) {
             for (int k = 1; k < 0x59; k++)

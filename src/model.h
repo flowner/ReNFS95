@@ -18,7 +18,8 @@ typedef struct {
     unsigned char *orip;         /* +0: the model, in its file */
     const unsigned char *lo, *hi;/* the file it is in (what the painters may read) */
     int npoints;                 /* +4 */
-    unsigned flags;              /* +0x10: 2 polygons with a corner near are left out */
+    unsigned flags;              /* +0x10: 2 polygons with a corner near are left out;
+                                    4 colour 255 is always see-through */
     int m[9];                    /* +0x28 then +0x4c: its turn into the view */
     vec3 pos;                    /* the view's place of its origin (0x9803e, negated) */
     vec3 *view;                  /* +0x78: its points in the view */

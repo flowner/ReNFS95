@@ -15,9 +15,11 @@
 #include <stdlib.h>
 #include <string.h>
 
-/* Page 0 items (0..8) + Page switcher (9); Page 1 items (0..7) + Page switcher (8). */
+/* Page 0 items (0..9) + Page switcher (10); Page 1 items (0..8) + Page switcher (9). */
 enum {
-    NF_RESOLUTION = 0,
+    NF_APPLY_ALL = 0,
+    NF_CANCEL_ALL,
+    NF_RESOLUTION,
     NF_EXTEND_SCREEN,
     NF_DISPLAY_MODE,
     NF_CAR_DIST,
@@ -25,10 +27,10 @@ enum {
     NF_FULL_MIRROR,
     NF_KEEP_DASH,
     NF_ALL_MIRROR,
-    NF_IMPROVED_SKY,
     NF_PAGE_0,
 
-    NF_STEER_TURN = 0,
+    NF_IMPROVED_SKY = 0,
+    NF_STEER_TURN,
     NF_STEER_RETURN,
     NF_OTHER_PHYSICS,
     NF_TRAFFIC,
@@ -50,8 +52,8 @@ enum {
 #define PAGE_ROW_Y 396
 
 /* row y positions (30px spacing) */
-static const int p0_y[10] = { 96, 126, 156, 186, 216, 246, 276, 306, 336, PAGE_ROW_Y };
-static const int p1_y[9]  = { 96, 126, 156, 186, 216, 246, 276, 306, PAGE_ROW_Y };
+static const int p0_y[11] = { 96, 126, 156, 186, 216, 246, 276, 306, 336, 366, PAGE_ROW_Y };
+static const int p1_y[10] = { 96, 126, 156, 186, 216, 246, 276, 306, 336, PAGE_ROW_Y };
 
 static fsh_file g_art;
 static unsigned char g_clean_bg[640 * 480];
@@ -316,8 +318,8 @@ static int item_y(int page, int row)
     if (row == NF_DONE || row == NF_CANCEL)
         return 450;
     if (page == 0)
-        return p0_y[row >= 0 && row < 10 ? row : 0];
-    return p1_y[row >= 0 && row < 9 ? row : 0];
+        return p0_y[row >= 0 && row < 11 ? row : 0];
+    return p1_y[row >= 0 && row < 10 ? row : 0];
 }
 
 static int page_row_idx(int page)
@@ -329,7 +331,8 @@ static void draw_row_y(int sel, int row, int y, const char *label, const char *v
 {
     fe_style(sel == row ? 1 : 0);
     fe_text(label, 6, y);
-    fe_text(val, 520 - text_width(&g_fe_font, val), y);
+    if (val && *val)
+        fe_text(val, 520 - text_width(&g_fe_font, val), y);
 }
 
 static int steer_bar_pos(int pct)
@@ -498,6 +501,8 @@ static void draw(int page, int sel, const video_res *res_list, int n_res, int se
         } else {
             snprintf(val, sizeof val, "Original");
         }
+        draw_row_y(sel, NF_APPLY_ALL, p0_y[NF_APPLY_ALL], "Apply all new features", "");
+        draw_row_y(sel, NF_CANCEL_ALL, p0_y[NF_CANCEL_ALL], "Cancel all new features", "");
         draw_row_y(sel, NF_RESOLUTION, p0_y[NF_RESOLUTION], "Screen resolution", val);
         draw_row_y(sel, NF_EXTEND_SCREEN, p0_y[NF_EXTEND_SCREEN], "Widescreen", sel_extend ? "On" : "Off");
         draw_row_y(sel, NF_DISPLAY_MODE, p0_y[NF_DISPLAY_MODE], "Display mode", sel_full ? "Fullscreen" : "Windowed");
@@ -506,9 +511,9 @@ static void draw(int page, int sel, const video_res *res_list, int n_res, int se
         draw_row_y(sel, NF_FULL_MIRROR, p0_y[NF_FULL_MIRROR], "Full mirror view", sel_full_mirror ? "On" : "Off");
         draw_row_y(sel, NF_KEEP_DASH, p0_y[NF_KEEP_DASH], "Keep dashboard view", sel_keep_dash ? "On" : "Off");
         draw_row_y(sel, NF_ALL_MIRROR, p0_y[NF_ALL_MIRROR], "Mirror in all views", sel_all_mirror ? "On" : "Off");
-        draw_row_y(sel, NF_IMPROVED_SKY, p0_y[NF_IMPROVED_SKY], "Improved sky", sel_improved_sky ? "On" : "Off");
         draw_row_y(sel, NF_PAGE_0, p0_y[NF_PAGE_0], "Page", "1 / 2  >");
     } else {
+        draw_row_y(sel, NF_IMPROVED_SKY, p1_y[NF_IMPROVED_SKY], "Improved sky", sel_improved_sky ? "On" : "Off");
         draw_bar_row(sel, NF_STEER_TURN, p1_y[NF_STEER_TURN], "Steering turn speed", "mubm",
                      pos_steer_turn, 0);
         draw_bar_row(sel, NF_STEER_RETURN, p1_y[NF_STEER_RETURN], "Steering return speed", "mubm",
@@ -591,7 +596,7 @@ int fe_new_features(int in_race)
     int sel_full_mirror, sel_keep_dash, sel_all_mirror, sel_improved_sky;
     int pos_steer_turn, pos_steer_return;
     int sel_traffic, sel_max_police, sel_police_freq, sel_police_speed, sel_police_natural;
-    int page = 0, sel = NF_RESOLUTION, redraw = 1, first = 1, changed = 0, done = 0;
+    int page = 0, sel = NF_APPLY_ALL, redraw = 1, first = 1, changed = 0, done = 0;
     int ready = 1, released = 1, k;
     unsigned held = 0;
 
@@ -665,14 +670,14 @@ int fe_new_features(int in_race)
         } else if (my >= PAGE_ROW_Y - 6) {
             over = prows;
         } else if (page == 0) {
-            for (int i = 0; i < 9; i++) {
+            for (int i = 0; i < 10; i++) {
                 if (my < p0_y[i] + 24) {
                     over = i;
                     break;
                 }
             }
         } else {
-            for (int i = 0; i < 8; i++) {
+            for (int i = 0; i < 9; i++) {
                 if (my < p1_y[i] + 24) {
                     over = i;
                     break;
@@ -798,8 +803,36 @@ int fe_new_features(int in_race)
                     case NF_ALL_MIRROR:
                         sel_all_mirror ^= 1;
                         break;
-                    case NF_IMPROVED_SKY:
-                        sel_improved_sky ^= 1;
+                    case NF_APPLY_ALL:
+                        if (n_res > 0)
+                            sel_res = n_res - 1;
+                        sel_extend = 1;
+                        sel_car_dist = 1;
+                        sel_scene_dist = 3;
+                        sel_full_mirror = 1;
+                        sel_keep_dash = 1;
+                        sel_all_mirror = 1;
+                        sel_improved_sky = 1;
+                        sel_other_phys = 1;
+                        sel_police_natural = 1;
+                        break;
+                    case NF_CANCEL_ALL:
+                        sel_res = 0;
+                        sel_extend = 0;
+                        sel_car_dist = 0;
+                        sel_scene_dist = 0;
+                        sel_full_mirror = 0;
+                        sel_keep_dash = 0;
+                        sel_all_mirror = 0;
+                        sel_improved_sky = 0;
+                        sel_other_phys = 0;
+                        sel_police_natural = 0;
+                        pos_steer_turn = STEER_BAR_DEFAULT_POS;
+                        pos_steer_return = STEER_BAR_DEFAULT_POS;
+                        sel_traffic = 10;
+                        sel_max_police = 1;
+                        sel_police_freq = 10;
+                        sel_police_speed = 100;
                         break;
                     case NF_PAGE_0:
                         page = 1;
@@ -811,6 +844,12 @@ int fe_new_features(int in_race)
                     redraw = 1;
                 } else {
                     switch (sel) {
+                    case NF_IMPROVED_SKY:
+                        sel_improved_sky ^= 1;
+                        if (!g_mouse_active)
+                            place(page, sel);
+                        redraw = 1;
+                        break;
                     case NF_STEER_TURN:
                         if (bar_click_pos(p1_y[NF_STEER_TURN], &pos_steer_turn))
                             redraw = 1;
@@ -898,41 +937,45 @@ int fe_new_features(int in_race)
                     redraw = 1;
                     place(page, sel);
                 } else if (page == 0) {
-                    fe_play_sound(0x48);
-                    switch (sel) {
-                    case NF_RESOLUTION:
-                        if (n_res > 0)
-                            sel_res = (sel_res + (k == 0x4d00 ? 1 : n_res - 1)) % n_res;
-                        break;
-                    case NF_EXTEND_SCREEN:
-                        sel_extend ^= 1;
-                        break;
-                    case NF_DISPLAY_MODE:
-                        sel_full ^= 1;
-                        break;
-                    case NF_CAR_DIST:
-                        sel_car_dist ^= 1;
-                        break;
-                    case NF_SCENE_DIST:
-                        sel_scene_dist = (sel_scene_dist + (k == 0x4d00 ? 1 : 3)) % 4;
-                        break;
-                    case NF_FULL_MIRROR:
-                        sel_full_mirror ^= 1;
-                        if (!sel_full_mirror)
-                            sel_keep_dash = 0;
-                        break;
-                    case NF_KEEP_DASH:
-                        sel_keep_dash ^= 1;
-                        if (sel_keep_dash)
-                            sel_full_mirror = 1;
-                        break;
-                    case NF_ALL_MIRROR:
-                        sel_all_mirror ^= 1;
-                        break;
-                    case NF_IMPROVED_SKY:
-                        sel_improved_sky ^= 1;
-                        break;
+                    if (sel != NF_APPLY_ALL && sel != NF_CANCEL_ALL) {
+                        fe_play_sound(0x48);
+                        switch (sel) {
+                        case NF_RESOLUTION:
+                            if (n_res > 0)
+                                sel_res = (sel_res + (k == 0x4d00 ? 1 : n_res - 1)) % n_res;
+                            break;
+                        case NF_EXTEND_SCREEN:
+                            sel_extend ^= 1;
+                            break;
+                        case NF_DISPLAY_MODE:
+                            sel_full ^= 1;
+                            break;
+                        case NF_CAR_DIST:
+                            sel_car_dist ^= 1;
+                            break;
+                        case NF_SCENE_DIST:
+                            sel_scene_dist = (sel_scene_dist + (k == 0x4d00 ? 1 : 3)) % 4;
+                            break;
+                        case NF_FULL_MIRROR:
+                            sel_full_mirror ^= 1;
+                            if (!sel_full_mirror)
+                                sel_keep_dash = 0;
+                            break;
+                        case NF_KEEP_DASH:
+                            sel_keep_dash ^= 1;
+                            if (sel_keep_dash)
+                                sel_full_mirror = 1;
+                            break;
+                        case NF_ALL_MIRROR:
+                            sel_all_mirror ^= 1;
+                            break;
+                        }
+                        redraw = 1;
+                        place(page, sel);
                     }
+                } else if (sel == NF_IMPROVED_SKY) {
+                    fe_play_sound(0x48);
+                    sel_improved_sky ^= 1;
                     redraw = 1;
                     place(page, sel);
                 } else if (sel == NF_STEER_TURN || sel == NF_STEER_RETURN) {

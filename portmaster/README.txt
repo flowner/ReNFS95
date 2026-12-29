@@ -1,4 +1,4 @@
-ReNFS95 1.1.0 for PortMaster (aarch64)
+ReNFS95 1.1.1 for PortMaster (aarch64)
 =====================================
 
 Native SDL2 port of The Need for Speed (1995, MS-DOS), based on ReNFS.
@@ -35,6 +35,7 @@ NEW FEATURES
   - Support for the original 1995 The Need for Speed DOS release (TNFS.EXE)
   - Two-page New Features submenu (Options -> New Features):
       Page 1/2 - Display & Visuals:
+      * One-click Apply all / Cancel all new features presets
       * Custom window & fullscreen display resolutions with automatic Hi-Res
         3D race and mirror rendering
       * Extend Screen / Hor+ widescreen view, including 16:10 & 16:9 widescreen
@@ -45,8 +46,8 @@ NEW FEATURES
       * Keep Dashboard View (stay in cockpit view during crashes, flips, and
         spins with 360° rotated sky/horizon)
       * Mirror in All Views (rear-view mirror in outside-car cameras)
-      * Improved Sky (upscaled horizon sky assets for all 14 tracks)
       Page 2/2 - Driving, AI, Traffic & Police:
+      * Improved Sky (upscaled horizon sky assets for all 14 tracks)
       * Steering turn speed & return-to-center speed sliders (10%-300%)
       * Full Car Physics for opponents, police, and traffic
       * Traffic density (Off / 0.1x-10.0x, up to 60 simultaneous traffic cars)

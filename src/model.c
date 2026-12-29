@@ -303,7 +303,7 @@ static void draw_poly(model *md, unsigned i)
             }
             goto next;
         }
-        shape_tex(md, tex->shape, see, &t);
+        shape_tex(md, tex->shape, see || (md->flags & 4) != 0, &t);
         for (k = 0; k < n && k < 4; k++) {
             xy[2 * k] = md->screen[c[k]].x;
             xy[2 * k + 1] = md->screen[c[k]].y;

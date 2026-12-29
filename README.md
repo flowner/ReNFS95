@@ -10,6 +10,7 @@
 - Smooth 60 FPS interpolation (toggle with `F11`).
 - **New Features** submenu (Options → New Features, 2 pages):
   - **Page 1/2 — Display & Visuals:**
+    - One-click **Apply all new features** / **Cancel all new features** presets
     - Custom window & fullscreen resolutions with automatic Hi-Res 3D race and mirror rendering
     - Extend Screen / Hor+ widescreen view, including 16:10 & 16:9 widescreen cockpit dashboard overlays with extended live rear-view mirrors for all 8 cars
     - 3× Car Render Distance
@@ -17,8 +18,8 @@
     - Render Full Mirror View (full forward/extended draw distance and hi-res rear-view mirror)
     - Keep Dashboard View (stay in cockpit view during crashes, flips, and spins with 360° rotated sky/horizon)
     - Mirror in All Views (live rear-view mirror centered below the status bar in outside-car cameras)
-    - Improved Sky (upscaled PackBits-compressed horizon sky textures for all 14 tracks)
   - **Page 2/2 — Driving, AI, Traffic & Police:**
+    - Improved Sky (upscaled PackBits-compressed horizon sky textures for all 14 tracks)
     - Independent steering turn speed & return-to-center speed sliders (`10%`–`300%`)
     - Full car physics option for opponents, police, and traffic
     - Traffic density (`Off` / `0.1x`–`10.0x`, up to 60 simultaneous traffic cars; engine limit expanded to 80 cars)
@@ -56,11 +57,11 @@ Or place `TNFS.EXE`, `FRONTEND/`, `GAMEDATA/`, and `SIMDATA/` directly in the sa
 ## Platforms
 
 ### Windows (64-bit)
-Download `renfs95-1.1.0-windows-x86_64.zip`, unpack it, and double-click `renfs95.exe`. `SDL2.dll` is included.
+Download `renfs95-1.1.1-windows-x86_64.zip`, unpack it, and double-click `renfs95.exe`. `SDL2.dll` is included.
 On first run, select your 1995 game folder, CD/DVD drive, or `.iso`/`.bin`/`.img` image.
 
 ### Linux (x86-64)
-Download `renfs95-1.1.0-linux-x86_64.tar.gz` and unpack it. Ensure SDL2 is installed:
+Download `renfs95-1.1.1-linux-x86_64.tar.gz` and unpack it. Ensure SDL2 is installed:
 - Debian / Ubuntu / Mint: `sudo apt install libsdl2-2.0-0`
 - Fedora: `sudo dnf install SDL2`
 - Arch: `sudo pacman -S sdl2`
@@ -71,7 +72,7 @@ Optional for GUI folder/image picker on first run: `zenity` or `kdialog` (otherw
 Prebuilt macOS binaries are not included in this release. See [BUILD_MACOS.md](BUILD_MACOS.md) for step-by-step instructions to build ReNFS95 on Apple Silicon or Intel Macs.
 
 ### PortMaster (aarch64)
-Download `renfs95-1.1.0-portmaster-aarch64.zip` and extract its contents into your PortMaster `ports/` directory (so you have `ports/ReNFS95.sh` and `ports/renfs95/`).
+Download `renfs95-1.1.1-portmaster-aarch64.zip` and extract its contents into your PortMaster `ports/` directory (so you have `ports/ReNFS95.sh` and `ports/renfs95/`).
 Copy your 1995 *The Need for Speed* files (`TNFS.EXE`, `FRONTEND/`, `GAMEDATA/`, `SIMDATA/`) or a `.iso`/`.bin`/`.img` disc image into `ports/renfs95/gamedata/`. If you place a disc image there, ReNFS95 extracts it automatically on first launch.
 
 ## Controls
@@ -100,7 +101,7 @@ Override with `-home <folder>` or `$RENFS_HOME`.
 
 Key `renfs.cfg` options:
 - `smooth 1` — 60 FPS motion interpolation
-- `fullscreen 0` — start fullscreen (`1`) or windowed (`0`)
+- `fullscreen 1` — start fullscreen (`1`, default) or windowed (`0`)
 - `width 0`, `height 0` — custom resolution (`0` = original; non-zero also scales 3D race view)
 - `extend_screen 0` — extended / Hor+ widescreen view with 16:10 & 16:9 widescreen dashboards (`1`)
 - `car_render_dist 0` — 3× car render distance (`1`)
@@ -126,7 +127,7 @@ cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
 cmake --build build -j
 ```
 
-Dependencies: C11 compiler, CMake ≥ 3.16, SDL2 development headers, and `pkg-config` (optional if CMake finds SDL2 directly). On Windows (MinGW-w64), `comdlg32`, `shell32`, and `ole32` are linked automatically for native dialogs.
+Dependencies: C11 compiler, CMake ≥ 3.16, SDL2 development headers, and `pkg-config` (optional if CMake finds SDL2 directly). On Windows (MinGW-w64), `comdlg32`, `shell32`, `ole32`, `user32`, and `gdi32` are linked automatically for native dialogs.
 
 Widescreen cockpit dashboard overlays (`assets/dash/`) and upscaled horizon sky textures (`assets/sky/`) are loaded automatically from next to the binary or from the repository root.
 

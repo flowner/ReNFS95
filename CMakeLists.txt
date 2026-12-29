@@ -113,7 +113,7 @@ else()
 endif()
 
 if(WIN32)
-  target_link_libraries(renfs95 PRIVATE comdlg32 shell32 ole32)
+  target_link_libraries(renfs95 PRIVATE comdlg32 shell32 ole32 user32 gdi32)
 else()
   target_link_libraries(renfs95 PRIVATE m)
 endif()

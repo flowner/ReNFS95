@@ -96,6 +96,8 @@ static int car_models(race_car *c, int id)
         car_free(c);
         return 0;
     }
+    c->near_m.flags |= 4;
+    c->far_m.flags |= 4;
     if (g_road_mirror) {
         model_mirror(&c->near_m);
         model_mirror(&c->far_m);

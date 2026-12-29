@@ -310,7 +310,7 @@ void files_cfg_init(void)
               "# race's steps (F11 in a race); 0: as the original, a new picture a step\n"
               "smooth 1\n"
               "# fullscreen 1: the whole screen; 0: a window (Alt+Enter switches)\n"
-              "fullscreen 0\n"
+              "fullscreen 1\n"
               "# width, height: window or fullscreen display resolution (0 = original; non-zero also scales 3D race view)\n"
               "width 0\n"
               "height 0\n"

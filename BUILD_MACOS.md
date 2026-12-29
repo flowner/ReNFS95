@@ -56,6 +56,7 @@ Or import directly from the command line:
 - Support for the original 1995 *The Need for Speed* DOS release (`TNFS.EXE`)
 - **New Features** submenu (`Options → New Features`, 2 pages):
   - **Page 1/2 — Display & Visuals:**
+    - One-click **Apply all new features** / **Cancel all new features** presets
     - Custom window & fullscreen display resolutions with automatic Hi-Res 3D race and mirror rendering
     - Extend Screen / Hor+ widescreen view, including 16:10 & 16:9 widescreen cockpit dashboard overlays with extended live rear-view mirrors for all 8 cars
     - 3× Car Render Distance
@@ -63,8 +64,8 @@ Or import directly from the command line:
     - Render Full Mirror View (full forward/extended draw distance and hi-res rear-view mirror)
     - Keep Dashboard View (stay in cockpit view during crashes, flips, and spins with 360° rotated sky/horizon)
     - Mirror in All Views (live rear-view mirror centered below the status bar in outside-car cameras)
-    - Improved Sky (upscaled horizon sky assets for all 14 tracks)
   - **Page 2/2 — Driving, AI, Traffic & Police:**
+    - Improved Sky (upscaled horizon sky assets for all 14 tracks)
     - Independent steering turn speed & return-to-center speed sliders (`10%`–`300%`)
     - Full Car Physics for opponents, police, and traffic
     - Traffic density (`Off` / `0.1x`–`10.0x`, up to 60 simultaneous traffic cars)

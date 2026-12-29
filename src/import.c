@@ -817,6 +817,261 @@ static int pick_image_file(char *out, size_t out_sz)
 #endif
 }
 
+#ifdef _WIN32
+typedef struct {
+    int done;
+    int result;
+    int return_btn;
+    int escape_btn;
+    int numbuttons;
+    const SDL_MessageBoxButtonData *buttons;
+    HBRUSH bg_brush;
+} win_dlg_state;
+
+static LRESULT CALLBACK win_setup_dlg_proc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
+{
+    win_dlg_state *st = (win_dlg_state *)GetWindowLongPtrA(hwnd, GWLP_USERDATA);
+
+    switch (msg) {
+    case WM_NCCREATE: {
+        CREATESTRUCTA *cs = (CREATESTRUCTA *)lParam;
+        SetWindowLongPtrA(hwnd, GWLP_USERDATA, (LONG_PTR)cs->lpCreateParams);
+        return TRUE;
+    }
+    case WM_CTLCOLORSTATIC: {
+        HDC hdc = (HDC)wParam;
+        SetBkMode(hdc, TRANSPARENT);
+        SetTextColor(hdc, GetSysColor(COLOR_WINDOWTEXT));
+        return (LRESULT)(st && st->bg_brush ? st->bg_brush : GetSysColorBrush(COLOR_BTNFACE));
+    }
+    case WM_COMMAND: {
+        int id = LOWORD(wParam);
+        if (!st)
+            break;
+        if (id >= 100 && id < 100 + st->numbuttons) {
+            st->result = st->buttons[id - 100].buttonid;
+            st->done = 1;
+            return 0;
+        }
+        if (id == IDOK) {
+            st->result = st->return_btn;
+            st->done = 1;
+            return 0;
+        }
+        if (id == IDCANCEL) {
+            st->result = st->escape_btn;
+            st->done = 1;
+            return 0;
+        }
+        break;
+    }
+    case WM_CLOSE:
+        if (st) {
+            st->result = st->escape_btn;
+            st->done = 1;
+        }
+        return 0;
+    default:
+        break;
+    }
+    return DefWindowProcA(hwnd, msg, wParam, lParam);
+}
+
+static int show_setup_dialog(const char *title, const char *message,
+                             const SDL_MessageBoxButtonData *buttons,
+                             int numbuttons, int *out_button_id)
+{
+    static const char *kClassName = "ReNFS95SetupDlg";
+    HINSTANCE hInst = GetModuleHandleA(NULL);
+    WNDCLASSA wc;
+    memset(&wc, 0, sizeof wc);
+    wc.lpfnWndProc = win_setup_dlg_proc;
+    wc.hInstance = hInst;
+    wc.hCursor = LoadCursorA(NULL, IDC_ARROW);
+    wc.hbrBackground = GetSysColorBrush(COLOR_BTNFACE);
+    wc.lpszClassName = kClassName;
+
+    ATOM cls = RegisterClassA(&wc);
+    int registered = (cls != 0);
+
+    /* Prefer the system message font so text matches native Windows dialogs. */
+    HFONT hFont = NULL;
+    int owns_font = 0;
+    NONCLIENTMETRICSA ncm;
+    memset(&ncm, 0, sizeof ncm);
+    ncm.cbSize = sizeof ncm;
+    if (SystemParametersInfoA(SPI_GETNONCLIENTMETRICS, sizeof ncm, &ncm, 0)) {
+        hFont = CreateFontIndirectA(&ncm.lfMessageFont);
+        if (hFont)
+            owns_font = 1;
+    }
+    if (!hFont)
+        hFont = (HFONT)GetStockObject(DEFAULT_GUI_FONT);
+
+    /* Measure button labels and message text using the chosen font. */
+    HDC hdc = GetDC(NULL);
+    HGDIOBJ old_font = NULL;
+    if (hdc && hFont)
+        old_font = SelectObject(hdc, hFont);
+
+    int max_btn_text_w = 0;
+    int max_btn_text_h = 0;
+    int return_btn = (numbuttons > 0) ? buttons[0].buttonid : 0;
+    int escape_btn = 0;
+    for (int i = 0; i < numbuttons; i++) {
+        if (buttons[i].flags & SDL_MESSAGEBOX_BUTTON_RETURNKEY_DEFAULT)
+            return_btn = buttons[i].buttonid;
+        if (buttons[i].flags & SDL_MESSAGEBOX_BUTTON_ESCAPEKEY_DEFAULT)
+            escape_btn = buttons[i].buttonid;
+        if (hdc && buttons[i].text) {
+            SIZE sz = { 0, 0 };
+            GetTextExtentPoint32A(hdc, buttons[i].text, (int)strlen(buttons[i].text), &sz);
+            if (sz.cx > max_btn_text_w)
+                max_btn_text_w = sz.cx;
+            if (sz.cy > max_btn_text_h)
+                max_btn_text_h = sz.cy;
+        }
+    }
+
+    int btn_w = max_btn_text_w + 48;
+    if (btn_w < 160)
+        btn_w = 160;
+    int btn_h = max_btn_text_h + 16;
+    if (btn_h < 32)
+        btn_h = 32;
+
+    const int margin = 20;
+    const int btn_gap = 12;
+    const int msg_btn_gap = 20;
+
+    int total_btns_w = numbuttons * btn_w + (numbuttons > 1 ? (numbuttons - 1) * btn_gap : 0);
+    int content_w = (total_btns_w > 460) ? total_btns_w : 460;
+
+    int msg_h = 80;
+    if (hdc && message) {
+        RECT calc = { 0, 0, content_w, 0 };
+        DrawTextA(hdc, message, -1, &calc, DT_CALCRECT | DT_WORDBREAK | DT_NOPREFIX);
+        msg_h = calc.bottom - calc.top;
+        if (msg_h < 40)
+            msg_h = 40;
+    }
+
+    if (hdc && old_font)
+        SelectObject(hdc, old_font);
+    if (hdc)
+        ReleaseDC(NULL, hdc);
+
+    int client_w = content_w + margin * 2;
+    int client_h = margin + msg_h + msg_btn_gap + btn_h + margin;
+
+    DWORD style = WS_POPUP | WS_CAPTION | WS_SYSMENU;
+    DWORD ex_style = WS_EX_DLGMODALFRAME;
+    RECT wr = { 0, 0, client_w, client_h };
+    AdjustWindowRectEx(&wr, style, FALSE, ex_style);
+    int win_w = wr.right - wr.left;
+    int win_h = wr.bottom - wr.top;
+
+    RECT wa;
+    int x, y;
+    if (SystemParametersInfoA(SPI_GETWORKAREA, 0, &wa, 0)) {
+        x = wa.left + ((wa.right - wa.left) - win_w) / 2;
+        y = wa.top + ((wa.bottom - wa.top) - win_h) / 2;
+    } else {
+        x = (GetSystemMetrics(SM_CXSCREEN) - win_w) / 2;
+        y = (GetSystemMetrics(SM_CYSCREEN) - win_h) / 2;
+    }
+
+    win_dlg_state st;
+    memset(&st, 0, sizeof st);
+    st.result = escape_btn;
+    st.return_btn = return_btn;
+    st.escape_btn = escape_btn;
+    st.numbuttons = numbuttons;
+    st.buttons = buttons;
+    st.bg_brush = GetSysColorBrush(COLOR_BTNFACE);
+
+    HWND hwnd = CreateWindowExA(ex_style, kClassName, title, style,
+                                x, y, win_w, win_h, NULL, NULL, hInst, &st);
+    if (!hwnd) {
+        if (owns_font)
+            DeleteObject(hFont);
+        if (registered)
+            UnregisterClassA(kClassName, hInst);
+        SDL_MessageBoxData mb;
+        memset(&mb, 0, sizeof mb);
+        mb.flags = SDL_MESSAGEBOX_INFORMATION;
+        mb.title = title;
+        mb.message = message;
+        mb.numbuttons = numbuttons;
+        mb.buttons = buttons;
+        return SDL_ShowMessageBox(&mb, out_button_id);
+    }
+
+    HWND hStatic = CreateWindowExA(0, "STATIC", message,
+                                   WS_CHILD | WS_VISIBLE | SS_LEFT | SS_NOPREFIX,
+                                   margin, margin, content_w, msg_h,
+                                   hwnd, (HMENU)(INT_PTR)1, hInst, NULL);
+    if (hStatic && hFont)
+        SendMessageA(hStatic, WM_SETFONT, (WPARAM)hFont, FALSE);
+
+    int btn_x = (client_w - total_btns_w) / 2;
+    int btn_y = margin + msg_h + msg_btn_gap;
+    HWND focus_btn = NULL;
+    for (int i = 0; i < numbuttons; i++) {
+        DWORD bstyle = WS_CHILD | WS_VISIBLE | WS_TABSTOP |
+                       ((buttons[i].flags & SDL_MESSAGEBOX_BUTTON_RETURNKEY_DEFAULT)
+                            ? BS_DEFPUSHBUTTON
+                            : BS_PUSHBUTTON);
+        HWND hBtn = CreateWindowExA(0, "BUTTON", buttons[i].text, bstyle,
+                                    btn_x + i * (btn_w + btn_gap), btn_y,
+                                    btn_w, btn_h, hwnd,
+                                    (HMENU)(INT_PTR)(100 + i), hInst, NULL);
+        if (hBtn && hFont)
+            SendMessageA(hBtn, WM_SETFONT, (WPARAM)hFont, FALSE);
+        if (!focus_btn && (buttons[i].flags & SDL_MESSAGEBOX_BUTTON_RETURNKEY_DEFAULT))
+            focus_btn = hBtn;
+    }
+
+    ShowWindow(hwnd, SW_SHOW);
+    UpdateWindow(hwnd);
+    if (focus_btn)
+        SetFocus(focus_btn);
+
+    MSG msg;
+    while (!st.done && GetMessageA(&msg, NULL, 0, 0) > 0) {
+        if (!IsDialogMessageA(hwnd, &msg)) {
+            TranslateMessage(&msg);
+            DispatchMessageA(&msg);
+        }
+    }
+
+    if (IsWindow(hwnd))
+        DestroyWindow(hwnd);
+    if (owns_font)
+        DeleteObject(hFont);
+    if (registered)
+        UnregisterClassA(kClassName, hInst);
+
+    if (out_button_id)
+        *out_button_id = st.result;
+    return 0;
+}
+#else
+static int show_setup_dialog(const char *title, const char *message,
+                             const SDL_MessageBoxButtonData *buttons,
+                             int numbuttons, int *out_button_id)
+{
+    SDL_MessageBoxData mb;
+    memset(&mb, 0, sizeof mb);
+    mb.flags = SDL_MESSAGEBOX_INFORMATION;
+    mb.title = title;
+    mb.message = message;
+    mb.numbuttons = numbuttons;
+    mb.buttons = buttons;
+    return SDL_ShowMessageBox(&mb, out_button_id);
+}
+#endif
+
 int import_game_data(const char *dest_dir)
 {
     if (!dest_dir || !*dest_dir)
@@ -841,15 +1096,8 @@ int import_game_data(const char *dest_dir)
             { 0, 2, "Choose Other Source" },
             { SDL_MESSAGEBOX_BUTTON_ESCAPEKEY_DEFAULT, 0, "Cancel" },
         };
-        SDL_MessageBoxData mb;
-        memset(&mb, 0, sizeof mb);
-        mb.flags = SDL_MESSAGEBOX_INFORMATION;
-        mb.title = "ReNFS95 - First-Time Setup";
-        mb.message = msg;
-        mb.numbuttons = 3;
-        mb.buttons = buttons;
         int btn = 0;
-        if (SDL_ShowMessageBox(&mb, &btn) == 0) {
+        if (show_setup_dialog("ReNFS95 - First-Time Setup", msg, buttons, 3, &btn) == 0) {
             if (btn == 1)
                 return import_from_iso(iso_found, dest_dir);
             if (btn == 0)
@@ -879,20 +1127,14 @@ int import_game_data(const char *dest_dir)
         { 0, 2, "ISO / BIN Image" },
         { SDL_MESSAGEBOX_BUTTON_ESCAPEKEY_DEFAULT, 0, "Cancel" },
     };
-    SDL_MessageBoxData mb;
-    memset(&mb, 0, sizeof mb);
-    mb.flags = SDL_MESSAGEBOX_INFORMATION;
-    mb.title = "ReNFS95 - First-Time Setup";
-    mb.message =
+    const char *msg =
         "The Need for Speed (1995) game files were not found.\n\n"
         "ReNFS95 does not include any original game data.\n"
         "Choose your original game folder, CD/DVD drive, or disc image (.iso/.bin/.img)\n"
         "to copy the required files (TNFS.EXE, FRONTEND, GAMEDATA, SIMDATA) into this folder.";
-    mb.numbuttons = 3;
-    mb.buttons = buttons;
 
     int choice = 0;
-    if (SDL_ShowMessageBox(&mb, &choice) != 0 || choice == 0)
+    if (show_setup_dialog("ReNFS95 - First-Time Setup", msg, buttons, 3, &choice) != 0 || choice == 0)
         return 0;
 
     char selected[1024] = "";
