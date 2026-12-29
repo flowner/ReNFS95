@@ -9,28 +9,32 @@
 <table>
   <tr>
     <td width="50%" align="center">
-      <b>HD Widescreen Gameplay</b><br/>
-      <img src="screenshots/gameplay_hd.png" alt="ReNFS95 HD Widescreen Gameplay" width="100%"/>
+      <img src="screenshots/gameplay_hd.png" alt="ReNFS95 HD Widescreen Gameplay" width="100%"/><br/>
+      <b>HD Widescreen Gameplay</b>
     </td>
     <td width="50%" align="center">
-      <b>Overhead Camera with Live Rear-View Mirror</b><br/>
-      <img src="screenshots/gameplay_mirror.png" alt="ReNFS95 Overhead Camera with Live Rear-View Mirror" width="100%"/>
+      <img src="screenshots/gameplay_mirror.png" alt="ReNFS95 Overhead Camera with Live Rear-View Mirror" width="100%"/><br/>
+      <b>Overhead Camera with Live Rear-View Mirror</b>
     </td>
   </tr>
   <tr>
     <td width="50%" align="center">
-      <b>New Features Menu (Page 1/2)</b><br/>
-      <img src="screenshots/new_features.png" alt="ReNFS95 New Features Menu Page 1" width="100%"/>
+      <img src="screenshots/gameplay_police.jpg" alt="ReNFS95 Multi-Police Pursuit" width="100%"/><br/>
+      <b>Multi-Police Pursuit (Up to 10 Police Cars)</b>
     </td>
     <td width="50%" align="center">
-      <b>New Features Menu (Page 2/2)</b><br/>
-      <img src="screenshots/new_features_p2.png" alt="ReNFS95 New Features Menu Page 2" width="100%"/>
+      <img src="screenshots/gameplay_traffic.png" alt="ReNFS95 High Traffic Density" width="100%"/><br/>
+      <b>High Traffic Density (Up to 10×)</b>
     </td>
   </tr>
   <tr>
-    <td colspan="2" align="center">
-      <b>Multi-Police Pursuit (Up to 10 Police Cars)</b><br/>
-      <img src="screenshots/gameplay_police.jpg" alt="ReNFS95 Multi-Police Pursuit" width="50%"/>
+    <td width="50%" align="center">
+      <img src="screenshots/new_features.png" alt="ReNFS95 New Features Menu Page 1" width="100%"/><br/>
+      <b>New Features Menu (Page 1/2)</b>
+    </td>
+    <td width="50%" align="center">
+      <img src="screenshots/new_features_p2.png" alt="ReNFS95 New Features Menu Page 2" width="100%"/><br/>
+      <b>New Features Menu (Page 2/2)</b>
     </td>
   </tr>
 </table>
