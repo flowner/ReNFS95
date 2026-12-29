@@ -9,11 +9,17 @@
 ### HD Widescreen Gameplay
 ![ReNFS95 HD Widescreen Gameplay](screenshots/gameplay_hd.png)
 
-### Start Screen
-![The Need for Speed Start Screen](screenshots/title.png)
+### Overhead Camera with Live Rear-View Mirror
+![ReNFS95 Overhead Camera with Live Rear-View Mirror](screenshots/gameplay_mirror.png)
 
-### New Features Menu
-![ReNFS95 New Features Menu](screenshots/new_features.png)
+### Multi-Police Pursuit (Up to 10 Police Cars)
+![ReNFS95 Multi-Police Pursuit](screenshots/gameplay_police.jpg)
+
+### New Features Menu (Page 1/2)
+![ReNFS95 New Features Menu Page 1](screenshots/new_features.png)
+
+### New Features Menu (Page 2/2)
+![ReNFS95 New Features Menu Page 2](screenshots/new_features_p2.png)
 
 ## Features
 
