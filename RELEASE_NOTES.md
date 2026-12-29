@@ -1,13 +1,13 @@
-# ReNFS95 1.1.2
+# ReNFS95 1.1.3
 
 Native SDL2 port of *The Need for Speed* (1995, MS-DOS) for **Windows**, **Linux**, **PortMaster (aarch64)**, and **macOS** (build from source).
 
 > **No original game data is included.** You must supply your own legal copy of the original 1995 *The Need for Speed* DOS CD (`TNFS.EXE`, `FRONTEND/`, `GAMEDATA/`, `SIMDATA/`), or a `.iso` / `.bin` / `.img` disc image.
 
-## What's New in 1.1.2
+## What's New in 1.1.3
 
-- **Custom Gamepad / Joystick Rebinding** (`Options → Controls Setup`) — pressing **A / Space / Enter** (or clicking the binding column) on any control now waits for a new **keyboard key or gamepad/joystick input** (button, D-pad direction, trigger, or analog stick axis) and saves custom bindings to `renfs.cfg`. Use **Left/Right** or click a row's name/icon to cycle `Keyboard` / `Joystick` / `Mouse`. Conflict detection covers both keyboard and custom joystick inputs, and legacy hardcoded defaults are skipped whenever those buttons are rebound.
-- **Native SDL2 Gamepad Support on PortMaster** — removed `gptokeyb` keyboard-emulation config from `ReNFS95.sh` (keeping PortMaster's exit hotkey) so native SDL2 GameController input works without duplicate or conflicting key events.
+- **PortMaster Architecture-Suffixed Binary** — switched the PortMaster binary to `renfs95.aarch64` and updated `ReNFS95.sh` to reference `renfs95.${DEVICE_ARCH}` in `$GPTOKEYB`, `pm_platform_helper`, and launch invocation.
+- **PortMaster Submission Metadata & Packaging** — updated `port.json` (`attr.porter` changed to array `["flowner"]`, `attr.min_glibc` set to `"2.17"`), added `gameinfo.xml`, `screenshot.png`, `README.md`, and `licenses/LICENSE.renfs95`, and removed obsolete `renfs95.gptk` and `README.txt`.
 
 ## Full Feature Overview
 
@@ -38,11 +38,11 @@ Native SDL2 port of *The Need for Speed* (1995, MS-DOS) for **Windows**, **Linux
 
 ## Downloads
 
-- **Windows (64-bit):** `renfs95-1.1.2-windows-x86_64.zip` — unpack and run `renfs95.exe` (`SDL2.dll` included).
-- **Linux (x86-64):** `renfs95-1.1.2-linux-x86_64.tar.gz` — requires `glibc >= 2.14` and system `libSDL2-2.0.so.0` (optional `zenity` or `kdialog` for GUI pickers).
-- **PortMaster (aarch64):** `renfs95-1.1.2-portmaster-aarch64.zip` — extract into your `ports/` directory and place your 1995 game files (or disc image) in `ports/renfs95/gamedata/`.
-- **macOS:** `renfs95-1.1.2-macos-build.txt` — step-by-step instructions to build from source on Apple Silicon or Intel Macs.
-- **Source Code:** `renfs95-1.1.2-src.tar.gz` — full C source (`src/`), widescreen dashboard overlays (`assets/dash/`), upscaled horizon sky assets (`assets/sky/`), tooling (`tools/`), `CMakeLists.txt`, `portmaster/` files, documentation, and GPL-3.0 `LICENSE`.
+- **Windows (64-bit):** `renfs95-1.1.3-windows-x86_64.zip` — unpack and run `renfs95.exe` (`SDL2.dll` included).
+- **Linux (x86-64):** `renfs95-1.1.3-linux-x86_64.tar.gz` — requires `glibc >= 2.14` and system `libSDL2-2.0.so.0` (optional `zenity` or `kdialog` for GUI pickers).
+- **PortMaster (aarch64):** `renfs95-1.1.3-portmaster-aarch64.zip` — extract into your `ports/` directory and place your 1995 game files (or disc image) in `ports/renfs95/gamedata/`.
+- **macOS:** `renfs95-1.1.3-macos-build.txt` — step-by-step instructions to build from source on Apple Silicon or Intel Macs.
+- **Source Code:** `renfs95-1.1.3-src.tar.gz` — full C source (`src/`), widescreen dashboard overlays (`assets/dash/`), upscaled horizon sky assets (`assets/sky/`), tooling (`tools/`), `CMakeLists.txt`, `portmaster/` files, documentation, and GPL-3.0 `LICENSE`.
 
 ## Credits & Thanks
 

@@ -8,7 +8,9 @@
   "items_opt": [],
   "attr": {
     "title": "ReNFS95",
-    "porter": "flowner",
+    "porter": [
+      "flowner"
+    ],
     "desc": "Native SDL2 port of The Need for Speed (1995, MS-DOS) based on ReNFS, with hi-res rendering, widescreen dashboards, upscaled skies, extended draw distance, full mirror view, mirror in all views, keep-dashboard mode, custom steering, traffic density, multi-police & PIT/Block options, and full AI physics.",
     "desc_md": null,
     "inst": "Copy TNFS.EXE, FRONTEND/, GAMEDATA/, and SIMDATA/ from your own 1995 The Need for Speed CD (or place a .iso/.bin/.img disc image) into ports/renfs95/gamedata/.",
@@ -26,6 +28,6 @@
     "arch": [
       "aarch64"
     ],
-    "min_glibc": ""
+    "min_glibc": "2.17"
   }
 }

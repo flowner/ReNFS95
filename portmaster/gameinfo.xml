@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<gameList>
+  <game>
+    <path>./ReNFS95.sh</path>
+    <name>ReNFS95</name>
+    <desc>Native SDL2 port of The Need for Speed (1995, MS-DOS) based on ReNFS, with hi-res rendering, widescreen dashboards, upscaled skies, extended draw distance, full mirror view, mirror in all views, keep-dashboard mode, custom steering, traffic density, multi-police and PIT/Block options, and full AI physics.</desc>
+    <releasedate>19950831T000000</releasedate>
+    <developer>Pioneer Productions / ReNFS95 Contributors</developer>
+    <publisher>Electronic Arts</publisher>
+    <genre>Racing</genre>
+    <image>./renfs95/screenshot.png</image>
+  </game>
+</gameList>

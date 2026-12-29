@@ -92,11 +92,11 @@ Or place `TNFS.EXE`, `FRONTEND/`, `GAMEDATA/`, and `SIMDATA/` directly in the sa
 ## Platforms
 
 ### Windows (64-bit)
-Download `renfs95-1.1.2-windows-x86_64.zip`, unpack it, and double-click `renfs95.exe`. `SDL2.dll` is included.
+Download `renfs95-1.1.3-windows-x86_64.zip`, unpack it, and double-click `renfs95.exe`. `SDL2.dll` is included.
 On first run, select your 1995 game folder, CD/DVD drive, or `.iso`/`.bin`/`.img` image.
 
 ### Linux (x86-64)
-Download `renfs95-1.1.2-linux-x86_64.tar.gz` and unpack it. Ensure SDL2 is installed:
+Download `renfs95-1.1.3-linux-x86_64.tar.gz` and unpack it. Ensure SDL2 is installed:
 - Debian / Ubuntu / Mint: `sudo apt install libsdl2-2.0-0`
 - Fedora: `sudo dnf install SDL2`
 - Arch: `sudo pacman -S sdl2`
@@ -107,7 +107,7 @@ Optional for GUI folder/image picker on first run: `zenity` or `kdialog` (otherw
 Prebuilt macOS binaries are not included in this release. See [BUILD_MACOS.md](BUILD_MACOS.md) for step-by-step instructions to build ReNFS95 on Apple Silicon or Intel Macs.
 
 ### PortMaster (aarch64)
-Download `renfs95-1.1.2-portmaster-aarch64.zip` and extract its contents into your PortMaster `ports/` directory (so you have `ports/ReNFS95.sh` and `ports/renfs95/`).
+Download `renfs95-1.1.3-portmaster-aarch64.zip` and extract its contents into your PortMaster `ports/` directory (so you have `ports/ReNFS95.sh` and `ports/renfs95/`).
 Copy your 1995 *The Need for Speed* files (`TNFS.EXE`, `FRONTEND/`, `GAMEDATA/`, `SIMDATA/`) or a `.iso`/`.bin`/`.img` disc image into `ports/renfs95/gamedata/`. If you place a disc image there, ReNFS95 extracts it automatically on first launch.
 
 ## Controls

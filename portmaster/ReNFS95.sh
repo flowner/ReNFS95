@@ -28,9 +28,9 @@ cd "$DATADIR" || exit 1
 
 export SDL_GAMECONTROLLERCONFIG="$sdl_controllerconfig"
 
-$GPTOKEYB "renfs95" &
-pm_platform_helper "$GAMEDIR/renfs95"
+$GPTOKEYB "renfs95.${DEVICE_ARCH}" &
+pm_platform_helper "$GAMEDIR/renfs95.${DEVICE_ARCH}"
 
-"$GAMEDIR/renfs95" -home "$CONFDIR"
+"$GAMEDIR/renfs95.${DEVICE_ARCH}" -home "$CONFDIR"
 
 pm_finish
