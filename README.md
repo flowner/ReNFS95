@@ -6,20 +6,34 @@
 
 ## Screenshots
 
-### HD Widescreen Gameplay
-![ReNFS95 HD Widescreen Gameplay](screenshots/gameplay_hd.png)
-
-### Overhead Camera with Live Rear-View Mirror
-![ReNFS95 Overhead Camera with Live Rear-View Mirror](screenshots/gameplay_mirror.png)
-
-### Multi-Police Pursuit (Up to 10 Police Cars)
-![ReNFS95 Multi-Police Pursuit](screenshots/gameplay_police.jpg)
-
-### New Features Menu (Page 1/2)
-![ReNFS95 New Features Menu Page 1](screenshots/new_features.png)
-
-### New Features Menu (Page 2/2)
-![ReNFS95 New Features Menu Page 2](screenshots/new_features_p2.png)
+<table>
+  <tr>
+    <td width="50%" align="center">
+      <b>HD Widescreen Gameplay</b><br/>
+      <img src="screenshots/gameplay_hd.png" alt="ReNFS95 HD Widescreen Gameplay" width="100%"/>
+    </td>
+    <td width="50%" align="center">
+      <b>Overhead Camera with Live Rear-View Mirror</b><br/>
+      <img src="screenshots/gameplay_mirror.png" alt="ReNFS95 Overhead Camera with Live Rear-View Mirror" width="100%"/>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" align="center">
+      <b>New Features Menu (Page 1/2)</b><br/>
+      <img src="screenshots/new_features.png" alt="ReNFS95 New Features Menu Page 1" width="100%"/>
+    </td>
+    <td width="50%" align="center">
+      <b>New Features Menu (Page 2/2)</b><br/>
+      <img src="screenshots/new_features_p2.png" alt="ReNFS95 New Features Menu Page 2" width="100%"/>
+    </td>
+  </tr>
+  <tr>
+    <td colspan="2" align="center">
+      <b>Multi-Police Pursuit (Up to 10 Police Cars)</b><br/>
+      <img src="screenshots/gameplay_police.jpg" alt="ReNFS95 Multi-Police Pursuit" width="50%"/>
+    </td>
+  </tr>
+</table>
 
 ## Features
 
