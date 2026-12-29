@@ -4,6 +4,17 @@
 
 > **Important:** This release contains **no original game data** from Electronic Arts. You must supply your own legal copy of the original 1995 *The Need for Speed* DOS CD (folder, physical CD/DVD drive, or `.iso` / `.bin` / `.img` disc image).
 
+## Screenshots
+
+### HD Widescreen Gameplay
+![ReNFS95 HD Widescreen Gameplay](screenshots/gameplay_hd.png)
+
+### Start Screen
+![The Need for Speed Start Screen](screenshots/title.png)
+
+### New Features Menu
+![ReNFS95 New Features Menu](screenshots/new_features.png)
+
 ## Features
 
 - Native SDL2 port of the original 1995 *The Need for Speed* (`TNFS.EXE`) single-player game: tracks, cars, head-to-head, single race, time trial, tournaments, police, traffic, replays, showcase, records, music, speech, English & German.
