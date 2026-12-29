@@ -29,4 +29,10 @@ void sky_draw(int yaw, int roll, const vec3 *pos, const int m[9], const view_win
    dy its window's centre moved */
 void sky_behind(int yaw, int pitch, int node, int lens_h, int dy, int width, int height);
 
+/* Improved (upscaled) sky asset management (.hsky) */
+void sky_load_improved(const char *track_name);
+void sky_remap_improved(void);
+void sky_free_improved(void);
+void sky_set_improved(int on);
+
 #endif

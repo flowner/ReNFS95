@@ -52,17 +52,66 @@ watch_bar g_watch;
 #define SNAP_STATE 0xa2        /* each snapshot's other state (0x143eec + s · 0xa2) */
 #define RPL_OTHER_MAGIC 0x31504e52u /* "RNP1" trailer for other_car_physics snapshots */
 #define RPL_OTHER_BYTES (8 + SNAPS * RACE_CARS_MAX * DRIVE_OTHER_SNAP_WORDS * 4)
+#define RPL_V2_HDR_WORDS 13
+
+typedef struct {
+    int police_ticket_wait;
+    int police_next_node;
+    int long_chase_tick;
+    unsigned collide_random[6];
+    int by_road[RACE_CARS_MAX];
+    int by_race[RACE_CARS_MAX];
+    int police_touch_step[RACE_CARS_MAX];
+} replay_snap_ext;
 
 static unsigned char *g_ring;
 static unsigned char g_snap_state[SNAPS][SNAP_STATE];
 static unsigned char g_snaps_head[0x14];       /* 0x143ed8 .. 0x143eeb */
 static unsigned char g_results[9][RPL_RESULT];
 static int g_other_phys_snap[SNAPS][RACE_CARS_MAX][DRIVE_OTHER_SNAP_WORDS];
-static int g_replay_other_phys;
+static unsigned char g_extra_other_snap[SNAPS][RACE_CARS_MAX][SNAP_OTHER];
+static replay_snap_ext g_snap_ext[SNAPS];
+static replay_cfg g_replay_cfg = { 0, 100, 100, 10, 1, 10, 100, 0 };
+static int g_replay_ext_valid;
+static int g_replay_ver;
+
+static int clamp_int(int v, int lo, int hi)
+{
+    return v < lo ? lo : v > hi ? hi : v;
+}
+
+static long rpl_v2_trailer_size(int ncars, int extra_others, int other_phys_words)
+{
+    return (long)RPL_V2_HDR_WORDS * 4
+         + (long)SNAPS * (9 + 3 * ncars) * 4
+         + (long)SNAPS * extra_others * SNAP_OTHER
+         + (long)SNAPS * ncars * other_phys_words * 4;
+}
+
+void replay_set_cfg(const replay_cfg *cfg)
+{
+    if (!cfg)
+        return;
+    g_replay_cfg = *cfg;
+    g_replay_cfg.other_physics = g_replay_cfg.other_physics != 0;
+    g_replay_cfg.steer_turn_speed = clamp_int(g_replay_cfg.steer_turn_speed, 10, 300);
+    g_replay_cfg.steer_return_speed = clamp_int(g_replay_cfg.steer_return_speed, 10, 300);
+    g_replay_cfg.traffic_density = clamp_int(g_replay_cfg.traffic_density, 0, 100);
+    g_replay_cfg.max_police = clamp_int(g_replay_cfg.max_police, 1, 10);
+    g_replay_cfg.police_freq = clamp_int(g_replay_cfg.police_freq, 0, 100);
+    g_replay_cfg.police_speed = clamp_int(g_replay_cfg.police_speed, 75, 200);
+    g_replay_cfg.police_natural_stop = g_replay_cfg.police_natural_stop != 0;
+}
+
+void replay_get_cfg(replay_cfg *cfg)
+{
+    if (cfg)
+        *cfg = g_replay_cfg;
+}
 
 int replay_has_other_physics(void)
 {
-    return g_replay_other_phys;
+    return g_replay_cfg.other_physics;
 }
 
 static int rd32(const unsigned char *p)
@@ -192,23 +241,70 @@ int replay_settings(void)
     long sz = 0;
     int ok = 0;
 
-    g_replay_other_phys = 0;
+    g_replay_cfg.other_physics = 0;
+    g_replay_cfg.steer_turn_speed = 100;
+    g_replay_cfg.steer_return_speed = 100;
+    g_replay_cfg.traffic_density = 10;
+    g_replay_cfg.max_police = 1;
+    g_replay_cfg.police_freq = 10;
+    g_replay_cfg.police_speed = 100;
+    g_replay_cfg.police_natural_stop = 0;
+    g_replay_ext_valid = 0;
+    g_replay_ver = 0;
     if (f) {
         if (fseek(f, 0, SEEK_END) == 0)
             sz = ftell(f);
-        if ((sz == (long)RPL_SIZE || sz == (long)(RPL_SIZE + RPL_OTHER_BYTES))
-            && fseek(f, 0, SEEK_SET) == 0) {
-            ok = fread(g_rec, REC_SIZE, 1, f) == 1;
-            if (ok && sz == (long)(RPL_SIZE + RPL_OTHER_BYTES)
-                && fseek(f, (long)RPL_SIZE, SEEK_SET) == 0) {
-                unsigned char hdr[8];
-                if (fread(hdr, 8, 1, f) == 1 && (unsigned)rd32(hdr) == RPL_OTHER_MAGIC
-                    && rd32(hdr + 4) == 1)
-                    g_replay_other_phys = 1;
-                else
-                    ok = 0;
+        if (sz >= (long)RPL_SIZE && fseek(f, 0, SEEK_SET) == 0) {
+            if (sz == (long)RPL_SIZE) {
+                ok = fread(g_rec, REC_SIZE, 1, f) == 1;
+            } else if (sz == (long)(RPL_SIZE + RPL_OTHER_BYTES)) {
+                ok = fread(g_rec, REC_SIZE, 1, f) == 1;
+                if (ok && fseek(f, (long)RPL_SIZE, SEEK_SET) == 0) {
+                    unsigned char hdr[8];
+                    if (fread(hdr, 8, 1, f) == 1 && (unsigned)rd32(hdr) == RPL_OTHER_MAGIC
+                        && rd32(hdr + 4) == 1) {
+                        g_replay_cfg.other_physics = 1;
+                        g_replay_ver = 1;
+                    } else
+                        ok = 0;
+                }
+            } else if (sz >= (long)(RPL_SIZE + RPL_V2_HDR_WORDS * 4)) {
+                ok = fread(g_rec, REC_SIZE, 1, f) == 1;
+                if (ok && fseek(f, (long)RPL_SIZE, SEEK_SET) == 0) {
+                    unsigned char hdr[RPL_V2_HDR_WORDS * 4];
+                    if (fread(hdr, sizeof hdr, 1, f) == 1
+                        && (unsigned)rd32(hdr) == RPL_OTHER_MAGIC
+                        && rd32(hdr + 4) == 2) {
+                        int ncars = rd32(hdr + 4 * 10);
+                        int extra_others = rd32(hdr + 4 * 11);
+                        int other_phys_words = rd32(hdr + 4 * 12);
+                        int humans = rec_get(REC_HUMANS);
+                        int max_extra = ncars > humans + 8 ? ncars - humans - 8 : 0;
+
+                        if (ncars >= 0 && ncars <= RACE_CARS_MAX
+                            && extra_others >= 0 && extra_others <= max_extra
+                            && (other_phys_words == 0 || other_phys_words == DRIVE_OTHER_SNAP_WORDS)
+                            && sz == (long)RPL_SIZE + rpl_v2_trailer_size(ncars, extra_others, other_phys_words)) {
+                            replay_cfg cfg;
+                            cfg.other_physics = rd32(hdr + 4 * 2);
+                            cfg.steer_turn_speed = rd32(hdr + 4 * 3);
+                            cfg.steer_return_speed = rd32(hdr + 4 * 4);
+                            cfg.traffic_density = rd32(hdr + 4 * 5);
+                            cfg.max_police = rd32(hdr + 4 * 6);
+                            cfg.police_freq = rd32(hdr + 4 * 7);
+                            cfg.police_speed = rd32(hdr + 4 * 8);
+                            cfg.police_natural_stop = rd32(hdr + 4 * 9);
+                            replay_set_cfg(&cfg);
+                            g_replay_ext_valid = 1;
+                            g_replay_ver = 2;
+                        } else
+                            ok = 0;
+                    } else
+                        ok = 0;
+                }
             }
-        } else if (sz > 0)
+        }
+        if (!ok && sz > 0)
             fprintf(stderr, "renfs: replay file size %ld is not SE format (%d); skipping\n",
                     sz, (int)RPL_SIZE);
         fclose(f);
@@ -308,7 +404,9 @@ static void replay_load(void)
         for (s = 0; s < SNAPS; s++)
             memcpy(g_snap_state[s], snaps + 0x14 + s * SNAP_STATE, SNAP_STATE);
         memset(g_other_phys_snap, 0, sizeof g_other_phys_snap);
-        if (g_replay_other_phys) {
+        memset(g_extra_other_snap, 0, sizeof g_extra_other_snap);
+        memset(g_snap_ext, 0, sizeof g_snap_ext);
+        if (g_replay_ver == 1) {
             unsigned char hdr[8];
             if (fread(hdr, 8, 1, f) == 1 && (unsigned)rd32(hdr) == RPL_OTHER_MAGIC
                 && rd32(hdr + 4) == 1) {
@@ -319,6 +417,59 @@ static void replay_load(void)
                         if (fread(wbuf, sizeof wbuf, 1, f) == 1)
                             for (w = 0; w < DRIVE_OTHER_SNAP_WORDS; w++)
                                 g_other_phys_snap[s][j][w] = rd32(wbuf + 4 * w);
+            }
+        } else if (g_replay_ver == 2) {
+            unsigned char hdr[RPL_V2_HDR_WORDS * 4];
+            if (fread(hdr, sizeof hdr, 1, f) == 1
+                && (unsigned)rd32(hdr) == RPL_OTHER_MAGIC
+                && rd32(hdr + 4) == 2) {
+                int ncars = rd32(hdr + 4 * 10);
+                int extra_others = rd32(hdr + 4 * 11);
+                int other_phys_words = rd32(hdr + 4 * 12);
+                int j, w;
+                unsigned char ebuf[9 * 4];
+
+                if (ncars < 0) ncars = 0;
+                if (ncars > RACE_CARS_MAX) ncars = RACE_CARS_MAX;
+                if (extra_others < 0) extra_others = 0;
+                if (8 + extra_others > RACE_CARS_MAX) extra_others = RACE_CARS_MAX - 8;
+
+                for (s = 0; s < SNAPS; s++) {
+                    if (fread(ebuf, sizeof ebuf, 1, f) == 1) {
+                        g_snap_ext[s].police_ticket_wait = rd32(ebuf + 0);
+                        g_snap_ext[s].police_next_node = rd32(ebuf + 4);
+                        g_snap_ext[s].long_chase_tick = rd32(ebuf + 8);
+                        for (j = 0; j < 6; j++)
+                            g_snap_ext[s].collide_random[j] = (unsigned)rd32(ebuf + 12 + 4 * j);
+                    }
+                    for (j = 0; j < ncars; j++) {
+                        unsigned char w4[4];
+                        if (fread(w4, 4, 1, f) == 1)
+                            g_snap_ext[s].by_road[j] = rd32(w4);
+                    }
+                    for (j = 0; j < ncars; j++) {
+                        unsigned char w4[4];
+                        if (fread(w4, 4, 1, f) == 1)
+                            g_snap_ext[s].by_race[j] = rd32(w4);
+                    }
+                    for (j = 0; j < ncars; j++) {
+                        unsigned char w4[4];
+                        if (fread(w4, 4, 1, f) == 1)
+                            g_snap_ext[s].police_touch_step[j] = rd32(w4);
+                    }
+                }
+                for (s = 0; s < SNAPS; s++)
+                    for (j = 0; j < extra_others; j++)
+                        if (fread(g_extra_other_snap[s][8 + j], SNAP_OTHER, 1, f) != 1)
+                            break;
+                if (other_phys_words == DRIVE_OTHER_SNAP_WORDS) {
+                    unsigned char wbuf[DRIVE_OTHER_SNAP_WORDS * 4];
+                    for (s = 0; s < SNAPS; s++)
+                        for (j = 0; j < ncars; j++)
+                            if (fread(wbuf, sizeof wbuf, 1, f) == 1)
+                                for (w = 0; w < DRIVE_OTHER_SNAP_WORDS; w++)
+                                    g_other_phys_snap[s][j][w] = rd32(wbuf + 4 * w);
+                }
             }
         }
     }
@@ -335,6 +486,13 @@ void replay_end(void)
     if (g_replay.end != 0x40 && g_replay.end != 0x20 && g_ring) {
         snprintf(path, sizeof path, "%s/replay.rpl", files_home());
         if ((f = fopen(path, "wb"))) {
+            int ncars = clamp_int(g_ncars, 0, RACE_CARS_MAX);
+            int extra_others = ncars > g_humans + 8 ? ncars - g_humans - 8 : 0;
+            int other_phys_words = g_other_physics ? DRIVE_OTHER_SNAP_WORDS : 0;
+            unsigned char hdr[RPL_V2_HDR_WORDS * 4];
+            unsigned char ebuf[9 * 4], w4[4];
+            int j, w;
+
             rec_put(REC_PLAYER, g_player);
             extra_out(extra);
             memset(snaps, 0, sizeof snaps);
@@ -349,14 +507,49 @@ void replay_end(void)
             fwrite(g_ring, RPL_RING, 1, f);
             fwrite(snaps, RPL_SNAPS, 1, f);
             fwrite(g_results, sizeof g_results, 1, f);
-            if (g_other_physics) {
-                unsigned char hdr[8], wbuf[DRIVE_OTHER_SNAP_WORDS * 4];
-                int j, w;
-                wr32(hdr, (int)RPL_OTHER_MAGIC);
-                wr32(hdr + 4, 1);
-                fwrite(hdr, 8, 1, f);
+
+            wr32(hdr + 4 * 0, (int)RPL_OTHER_MAGIC);
+            wr32(hdr + 4 * 1, 2);
+            wr32(hdr + 4 * 2, g_replay_cfg.other_physics);
+            wr32(hdr + 4 * 3, g_replay_cfg.steer_turn_speed);
+            wr32(hdr + 4 * 4, g_replay_cfg.steer_return_speed);
+            wr32(hdr + 4 * 5, g_replay_cfg.traffic_density);
+            wr32(hdr + 4 * 6, g_replay_cfg.max_police);
+            wr32(hdr + 4 * 7, g_replay_cfg.police_freq);
+            wr32(hdr + 4 * 8, g_replay_cfg.police_speed);
+            wr32(hdr + 4 * 9, g_replay_cfg.police_natural_stop);
+            wr32(hdr + 4 * 10, ncars);
+            wr32(hdr + 4 * 11, extra_others);
+            wr32(hdr + 4 * 12, other_phys_words);
+            fwrite(hdr, sizeof hdr, 1, f);
+
+            for (s = 0; s < SNAPS; s++) {
+                wr32(ebuf + 0, g_snap_ext[s].police_ticket_wait);
+                wr32(ebuf + 4, g_snap_ext[s].police_next_node);
+                wr32(ebuf + 8, g_snap_ext[s].long_chase_tick);
+                for (j = 0; j < 6; j++)
+                    wr32(ebuf + 12 + 4 * j, (int)g_snap_ext[s].collide_random[j]);
+                fwrite(ebuf, sizeof ebuf, 1, f);
+                for (j = 0; j < ncars; j++) {
+                    wr32(w4, g_snap_ext[s].by_road[j]);
+                    fwrite(w4, 4, 1, f);
+                }
+                for (j = 0; j < ncars; j++) {
+                    wr32(w4, g_snap_ext[s].by_race[j]);
+                    fwrite(w4, 4, 1, f);
+                }
+                for (j = 0; j < ncars; j++) {
+                    wr32(w4, g_snap_ext[s].police_touch_step[j]);
+                    fwrite(w4, 4, 1, f);
+                }
+            }
+            for (s = 0; s < SNAPS; s++)
+                for (j = 0; j < extra_others; j++)
+                    fwrite(g_extra_other_snap[s][8 + j], SNAP_OTHER, 1, f);
+            if (other_phys_words) {
+                unsigned char wbuf[DRIVE_OTHER_SNAP_WORDS * 4];
                 for (s = 0; s < SNAPS; s++)
-                    for (j = 0; j < RACE_CARS_MAX; j++) {
+                    for (j = 0; j < ncars; j++) {
                         for (w = 0; w < DRIVE_OTHER_SNAP_WORDS; w++)
                             wr32(wbuf + 4 * w, g_other_phys_snap[s][j][w]);
                         fwrite(wbuf, sizeof wbuf, 1, f);
@@ -376,6 +569,10 @@ void replay_start(void)
     memset(g_snap_state, 0, sizeof g_snap_state);
     memset(g_snaps_head, 0, sizeof g_snaps_head);
     memset(g_other_phys_snap, 0, sizeof g_other_phys_snap);
+    memset(g_extra_other_snap, 0, sizeof g_extra_other_snap);
+    memset(g_snap_ext, 0, sizeof g_snap_ext);
+    if (!g_replay.from_menu)
+        g_replay_ext_valid = 1;
     g_replay.countdown = 450;
     g_replay.highlight = -2;
     g_replay.last = 0;
@@ -567,7 +764,13 @@ static unsigned char *human_snap(int s, int slot)
 
 static unsigned char *other_snap(int s, int j)
 {
-    return g_ring + SNAP_OTHERS + s * 0xb90 + j * SNAP_OTHER;
+    if (j >= 0 && j < 8)
+        return g_ring + SNAP_OTHERS + s * 0xb90 + j * SNAP_OTHER;
+    if (j < 0)
+        j = 0;
+    if (j >= RACE_CARS_MAX)
+        j = RACE_CARS_MAX - 1;
+    return g_extra_other_snap[s][j];
 }
 
 /* a car's snapshot into p: 0x1a4 bytes a human's, 0x172 the others' */
@@ -652,7 +855,12 @@ static void restore_human(int s, int slot)
 static void restore_other(int s, int j)
 {
     const unsigned char *p = other_snap(s, j);
-    race_car *c = g_cars[rd32(p + 8) >> 24];
+    int slot = rd32(p + 8) >> 24;
+    race_car *c;
+
+    if (slot < g_humans || slot >= g_ncars)
+        return;
+    c = g_cars[slot];
 
     car_in(p, c);
     c->speed_to = rd32(p + 0x168);
@@ -764,6 +972,17 @@ static void snapshot_back(int pos)
 
     objects_back(g_drive.steps / SNAP_COUNTS);
     others = state_in(g_snap_state[s]);
+    if (g_replay_ext_valid && s >= 0 && s < SNAPS) {
+        g_opp.police_ticket_wait = g_snap_ext[s].police_ticket_wait;
+        g_opp.police_next_node = g_snap_ext[s].police_next_node;
+        g_opp.long_chase_tick = g_snap_ext[s].long_chase_tick;
+        memcpy(g_collide.random, g_snap_ext[s].collide_random, sizeof g_collide.random);
+        for (i = 0; i < g_ncars && i < RACE_CARS_MAX; i++) {
+            g_timing.by_road[i] = g_snap_ext[s].by_road[i];
+            g_timing.by_race[i] = g_snap_ext[s].by_race[i];
+            g_cars[i]->police_touch_step = g_snap_ext[s].police_touch_step[i];
+        }
+    }
     for (i = 0; i < g_ncars; i++)
         g_cars[i]->obj_index = g_cars[i]->obj_node = 0;
     for (i = 0; i < g_humans; i++)
@@ -778,9 +997,11 @@ static void snapshot_back(int pos)
         const race_car *c = g_cars[g_player];
 
         if (cam->wanted == 6) {
-            if (camera_police_close(0, 5))
-                c = g_cars[2];
-            else
+            if (camera_police_close(0, 5)) {
+                c = camera_nearest_police(0, 5);
+                if (!c)
+                    c = g_cars[g_player];
+            } else
                 cam->wanted = 4;
         } else if (cam->wanted == 5) {
             if (camera_rival_close(0, 5))
@@ -836,6 +1057,17 @@ static void record_step(void)
                 j++;
         }
         state_out(g_snap_state[s], j);
+        if (s >= 0 && s < SNAPS) {
+            g_snap_ext[s].police_ticket_wait = g_opp.police_ticket_wait;
+            g_snap_ext[s].police_next_node = g_opp.police_next_node;
+            g_snap_ext[s].long_chase_tick = g_opp.long_chase_tick;
+            memcpy(g_snap_ext[s].collide_random, g_collide.random, sizeof g_collide.random);
+            for (i = 0; i < g_ncars && i < RACE_CARS_MAX; i++) {
+                g_snap_ext[s].by_road[i] = g_timing.by_road[i];
+                g_snap_ext[s].by_race[i] = g_timing.by_race[i];
+                g_snap_ext[s].police_touch_step[i] = g_cars[i]->police_touch_step;
+            }
+        }
         snapshot_back(g_replay.pos);
         g_replay.countdown--;
         return;
@@ -996,7 +1228,9 @@ static void director(void)
             c = g_cars[g_player == 0];
         } else {
             cam->wanted = 6;
-            c = g_cars[2];
+            c = camera_nearest_police(0, 5);
+            if (!c)
+                c = g_cars[g_player];
         }
     } else {
         if (e >= 0xd6 && e <= 0xf7 && collide_below(10) >= 8)
@@ -1022,9 +1256,18 @@ static void check(int s)
 
     for (i = 0; i < g_humans + others; i++) {
         const unsigned char *p = i < g_humans ? human_snap(s, i) : other_snap(s, i - g_humans);
-        const race_car *c = g_cars[rd32(p + 8) >> 24];
+        int slot = rd32(p + 8) >> 24;
+        const race_car *c;
         unsigned char now[SNAP_HUMAN];
         int n = i < g_humans ? SNAP_HUMAN : SNAP_OTHER, k, first = -1, words = 0;
+
+        if (slot < 0 || slot >= g_ncars) {
+            bad++;
+            fprintf(stderr, "replay check %d: snapshot %d entry %d has invalid car slot %d\n",
+                    g_drive.steps, s, i, slot);
+            continue;
+        }
+        c = g_cars[slot];
 
         /* every byte of the car's snapshot but those nothing writes (the body's +0x48 ..
            +0x5f, the human's +0x187) and the one the port has not (+0x171) */

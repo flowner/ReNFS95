@@ -673,7 +673,7 @@ void crash_hard_hit(race_car *c, int a, int b, int s)
     c->body.spin.x += mulr(s, m[0]) + mulr(b, m[6]) - mulr(a, m[3]);
     c->body.spin.y += mulr(s, m[1]) + mulr(b, m[7]) - mulr(a, m[4]);
     c->body.spin.z += mulr(s, m[2]) + mulr(b, m[8]) - mulr(a, m[5]);
-    if (c->bits[0] & 4)
+    if ((c->bits[0] & 4) && !g_opp.police_natural_stop)
         opponent_chase_drop(0);
 }
 
@@ -697,8 +697,20 @@ static void respawn(race_car *c, const vec3 *side, const vec3 *at)
     car_body *b = &c->body;
     const unsigned char *nd;
     vec3 rel;
-    int a;
+    int a, busted = 0;
 
+    if (g_opp.police_natural_stop && g_drive.chase && c->slot >= 0 && c->slot < g_humans
+        && c->speed_abs < 0x4786c) {
+        int i;
+
+        for (i = g_field; i < g_field + g_drive.police && i < g_ncars; i++) {
+            const race_car *pc = g_cars[i];
+            if (pc && (pc->part & 4) && iabs(pc->node - c->node) <= 20) {
+                busted = 1;
+                break;
+            }
+        }
+    }
     c->crashing = 0;
     /* (0x7c030: the other cars thrown about put back too) */
     if (g_drive.chase)
@@ -750,6 +762,8 @@ static void respawn(race_car *c, const vec3 *side, const vec3 *at)
     if (g_drive.state == 1 && c->player >= 0 && c->player < DRIVE_PLAYERS)
         g_crash.crashes[c->player]++;
     g_crash.respawned = 1;
+    if (busted)
+        opponent_police_ticket(c);
 }
 
 void crash_step(race_car *c)

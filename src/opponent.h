@@ -59,6 +59,13 @@ typedef struct {
                                   is read past grid[] into it, as the original does */
     int humans_only;           /* tests (drive_emu): the tick only refreshes the players'
                                   cars, as before the opponents were ported */
+    int traffic_density;       /* 0..100: traffic multiplier in tenths (10 = 1.0x normal) */
+    int police_freq;           /* 0..100: police spawn frequency in tenths (10 = 1.0x normal) */
+    int police_speed;          /* 75..200: police speed percent (100 = 1.00x normal) */
+    int police_natural_stop;   /* 1: police brake in front of player; 0: original auto-slow */
+    int police_ticket_wait;    /* countdown before showing warning/ticket in natural stop mode */
+    int police_next_node;      /* next node for synthetic police spawn when police_freq > 10 */
+    int long_chase_tick;       /* prevents multiple police cars double-counting long_chases */
 } opp_race;
 
 extern opp_race g_opp;
@@ -78,9 +85,13 @@ void opponent_drive(race_car *c);
 /* 0x7c030's loop: after a player's crash, the racers thrown about put back on the road,
    the traffic and the police out of reach (or thrown about) placed again */
 void opponent_put_back(void);
+/* 1 if c is the closest active chasing police car in front of g_cars[0] */
+int opponent_is_lead_front_police(const race_car *c);
 /* chase_drop 0x781ac: the police's chase dropped, the player's car's chase flags off
    (with p the police car's +0x176 & 8 too) */
 void opponent_chase_drop(int p);
+/* Issue a police warning/ticket to a player (used by natural stop rollover crashes) */
+void opponent_police_ticket(race_car *pl);
 /* drive_kind5 0x7d9e4: a step of a computer's car stood up after a crash (kind 5) */
 void opponent_recover(race_car *c);
 /* drive_opponent_wait 0x7e0c8: a step of a traffic car waiting off the road (kind 6):

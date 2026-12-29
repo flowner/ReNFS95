@@ -292,14 +292,40 @@ static int toward_road(const race_car *c)
     return wrap_half(angle_of(z - c->pos.z, x - c->pos.x) - c->yaw);
 }
 
+static int g_steer_turn_pct = 100;
+static int g_steer_return_pct = 100;
+
+void drive_set_steer_speeds(int turn_pct, int return_pct)
+{
+    if (turn_pct < 10)
+        turn_pct = 10;
+    else if (turn_pct > 300)
+        turn_pct = 300;
+    if (return_pct < 10)
+        return_pct = 10;
+    else if (return_pct > 300)
+        return_pct = 300;
+    g_steer_turn_pct = turn_pct;
+    g_steer_return_pct = return_pct;
+}
+
+static int scale_steer_rate(int rate, int pct)
+{
+    if (pct == 100 || rate <= 0)
+        return rate;
+    long long scaled = ((long long)rate * pct + 50) / 100;
+    return scaled < 1 ? 1 : (int)scaled;
+}
+
 /* car_steer 0x483e4: the keys' steering, full lock either way or none; with none the
    wheels follow `toward` when it is small for the speed */
 static void steer_keys(race_car *c, unsigned word, int toward)
 {
-    int in = (int)(word & 0x3f) - 0x20, target, rate, d;
+    int in = (int)(word & 0x3f) - 0x20, target, rate, d, turning;
 
     if (in >= 1)
         in++;
+    turning = (in > 15 || in < -15);
     target = in > 15 ? 0x1b0000 : in < -15 ? -0x1b0000 : 0;
     if (c->speed >= 0 && target == 0 && iabs(toward) < S(c, 0x2ec) * (c->speed >> 16))
         target = toward;
@@ -321,6 +347,7 @@ static void steer_keys(race_car *c, unsigned word, int toward)
                 rate /= 2;
         }
     }
+    rate = scale_steer_rate(rate, turning ? g_steer_turn_pct : g_steer_return_pct);
     d = iabs(c->steer - target);
     if (d < rate)
         rate = d;
@@ -336,6 +363,7 @@ static void steer_keys(race_car *c, unsigned word, int toward)
 static void steer_slope(race_car *c, unsigned word, int toward)
 {
     int in = (int)(word & 0x3f) - 0x20, target, slow, want, other, step;
+    int returning, pct;
 
     if (in >= 1)
         in++;
@@ -347,16 +375,24 @@ static void steer_slope(race_car *c, unsigned word, int toward)
     slow = c->speed > 0x120000 ? (c->speed - 0x120000) / 128 : 0;
     want = target - c->steer;
     other = toward - c->steer;
+    returning = (target == 0) ||
+                (c->steer > 0 && target >= 0 && target < c->steer) ||
+                (c->steer < 0 && target <= 0 && target > c->steer);
+    pct = returning ? g_steer_return_pct : g_steer_turn_pct;
     if (want > 0 && other > 0)
         step = want > other ? other : want;
     else if (want < 0 && other < 0)
         step = want < other ? other : want;
     else if (want > 0) {
-        step = (want > 0xc0000 ? 0x40000 : 0x18000) - slow;
-        if (step > want)
-            step = want;
+        int base = (want > 0xc0000 ? 0x40000 : 0x18000) - slow;
+        if (base > 0)
+            base = scale_steer_rate(base, pct);
+        step = base > want ? want : base;
     } else {
-        step = -((want < -0xc0000 ? 0x40000 : 0x18000) - slow);
+        int base = (want < -0xc0000 ? 0x40000 : 0x18000) - slow;
+        if (base > 0)
+            base = scale_steer_rate(base, pct);
+        step = -base;
         if (step < want)
             step = want;
     }
@@ -611,6 +647,24 @@ void drive_controls(race_car *c)
         drive_itself(c);
     else
         c->auto_mode = 0;
+    if (g_opp.police_natural_stop && c->slot >= 0 && c->slot < g_humans) {
+        if (g_opp.police_ticket_wait > 0) {
+            c->throttle = 0;
+            c->braking = 0xff;
+        } else if (c->speed_abs < 0x4786c) {
+            int i;
+
+            for (i = g_field; i < g_field + g_drive.police && i < g_ncars; i++) {
+                const race_car *pc = g_cars[i];
+                if (pc && (pc->part & 4) && (pc->bits[1] & 4)
+                    && ((c->bits[2] & 1) || pc->node - c->node >= 1 || iabs(pc->node - c->node) <= 5)) {
+                    c->throttle = 0;
+                    c->braking = 0xff;
+                    break;
+                }
+            }
+        }
+    }
 }
 
 /* ---- the gearbox and the engine -------------------------------------------------- */
@@ -785,8 +839,12 @@ static int engine(race_car *c)
 
                 f = torque_at(c, c->rpm) / 256 * (ratio / 256);
                 f = S(c, 0x2b8 + 4 * c->gear) * f / 256;
-                if (f > 0x70000)
-                    f = 0x70000;
+                {
+                    int f_max = (c->police && g_opp.police_speed > 100)
+                              ? (int)((long long)0x70000 * g_opp.police_speed / 100) : 0x70000;
+                    if (f > f_max)
+                        f = f_max;
+                }
                 d = speed_at(c, c->rpm) - c->speed;
                 if (iabs(d) > 0x30000 && c->throttle > 0xfa && c->gear < 1) {
                     f = d + d / 4;
@@ -1396,8 +1454,12 @@ static void physics(race_car *c)
     }
     if (c->throttle < 0x28)
         c->tcs_now = 0;
-    else if (c->tcs_now && iabs(drive) > 0x70000 && c->throttle > 0x53)
-        c->throttle -= 12;
+    else if (c->tcs_now && c->throttle > 0x53) {
+        int tcs_max = (c->police && g_opp.police_speed > 100)
+                    ? (int)((long long)0x70000 * g_opp.police_speed / 100) : 0x70000;
+        if (iabs(drive) > tcs_max)
+            c->throttle -= 12;
+    }
     if (c->braking < 0x28)
         c->abs_now = 0;
     if (c->gear != c->gear_now) {
@@ -2009,13 +2071,25 @@ int drive_load_other(race_car *c, int id)
 
     if (is_police) {
         /* Mustang Police Interceptor: strong V8 RWD pursuit spec able to chase supercars */
-        S_set(c, 0x38, 0x600000);
-        S_set(c, 0x3c, S(c, 0x3c) * 130 / 100);
-        S_set(c, 0x2dc, S(c, 0x2dc) * 110 / 100);
-        S_set(c, 0x2e0, S(c, 0x2e0) * 110 / 100);
-        S_set(c, 0x31c, S(c, 0x31c) * 115 / 100);
-        S_set(c, 0x28, S(c, 0x28) * 115 / 100);
-        S_set(c, 0x2c, S(c, 0x2c) * 115 / 100);
+        int ps = (g_opp.police_speed >= 75 && g_opp.police_speed <= 200) ? g_opp.police_speed : 100;
+        S_set(c, 0x38, (int)((long long)0x600000 * ps / 100));
+        S_set(c, 0x34, S(c, 0x34) * 100 / ps);
+        S_set(c, 0x3c, (int)((long long)S(c, 0x3c) * 130 * ps / 10000));
+        if (ps > 100) {
+            int ps2 = ps * ps / 100;
+            S_set(c, 0x54, S(c, 0x54) * 100 / ps);
+            S_set(c, 0x2dc, (int)((long long)S(c, 0x2dc) * 110 * ps2 / 10000));
+            S_set(c, 0x2e0, (int)((long long)S(c, 0x2e0) * 110 * ps2 / 10000));
+            S_set(c, 0x31c, (int)((long long)S(c, 0x31c) * 115 * ps2 / 10000));
+            S_set(c, 0x28, (int)((long long)S(c, 0x28) * 115 * ps / 10000));
+            S_set(c, 0x2c, (int)((long long)S(c, 0x2c) * 115 * ps / 10000));
+        } else {
+            S_set(c, 0x2dc, S(c, 0x2dc) * 110 / 100);
+            S_set(c, 0x2e0, S(c, 0x2e0) * 110 / 100);
+            S_set(c, 0x31c, S(c, 0x31c) * 115 / 100);
+            S_set(c, 0x28, S(c, 0x28) * 115 / 100);
+            S_set(c, 0x2c, S(c, 0x2c) * 115 / 100);
+        }
     } else if (is_traffic) {
         /* Civilian traffic vehicle: softer suspension, street tires, realistic acceleration */
         int pwr_pct = 55;
@@ -2215,9 +2289,56 @@ static void drive_other_controls(race_car *c)
     } else if (!c->clutch && !c->shifting && c->on_ground)
         c->clutch = 1;
 
+    int ram_sideways = 0, ram_across = 0, nat_brake = 0, lead_front = 0;
     /* target speed from opponent.c's strategic AI (traffic, catch-up, police chase, finish) */
     v_want = (double)iabs(c->speed_to) / 65536.0;
-    if (police && g_cars[0] && (g_cars[0]->bits[2] & 1)) {
+    if (police && g_opp.police_natural_stop && (c->bits[1] & 4) && g_cars[0]) {
+        const race_car *pl = g_cars[0];
+        int d = c->node - pl->node;
+        double pl_spd = (double)iabs(pl->speed) / 65536.0;
+        int touching = c->police_touch_step > 0 && g_drive.steps - c->police_touch_step <= 18;
+        int rx = c->pos.x - pl->pos.x, ry = c->pos.y - pl->pos.y, rz = c->pos.z - pl->pos.z;
+        int along = mulr(rx, pl->road_fwd.x) + mulr(ry, pl->road_fwd.y) + mulr(rz, pl->road_fwd.z);
+        int across = mulr(rx, pl->road_side.x) + mulr(ry, pl->road_side.y) + mulr(rz, pl->road_side.z);
+        int nose = along + c->body.half[2];
+        int nose_in_player = (iabs(d) <= 2 && nose >= -pl->body.half[2] + 0x10000 && along <= pl->body.half[2]);
+        int overtaken_fully = (d >= 1 && d <= 5) || (d == 0 && along > pl->body.half[2]);
+        lead_front = opponent_is_lead_front_police(c);
+
+        if (g_opp.police_ticket_wait > 0 || (touching && iabs(d) <= 4)
+            || (pl->speed_abs < 0x4786c && ((pl->bits[2] & 1) || d >= 1 || iabs(d) <= 5)))
+            v_want = 0.0;
+        else if (nose_in_player) {
+            v_want = pl_spd + 2.2352; /* +5 mph while pushing sideways into player */
+            ram_sideways = 1;
+            ram_across = across;
+        } else if (iabs(d) <= 2 && nose >= -pl->body.half[2] - 0x30000 && nose < -pl->body.half[2] + 0x10000) {
+            v_want = pl_spd + 2.2352; /* approach at +5 mph once almost at rear bumper */
+        } else if (overtaken_fully) {
+            if (lead_front) {
+                double gap_drop = d >= 2 ? 3.5 : 1.34112; /* ~8 mph slower when far ahead, 3 mph when close */
+                double target = pl_spd - gap_drop;
+                v_want = target > 0.0 ? target : 0.0;
+                nat_brake = 1;
+            } else {
+                double target = pl_spd - 0.8;
+                v_want = target > 0.0 ? target : 0.0;
+                nat_brake = 2;
+            }
+        } else if (d > 5) {
+            if (lead_front) {
+                if (pl_spd * 0.75 < v_want) {
+                    v_want = pl_spd * 0.75;
+                    nat_brake = 1;
+                }
+            } else if (pl_spd * 0.90 < v_want) {
+                v_want = pl_spd * 0.90;
+                nat_brake = 2;
+            }
+        } else if (d <= 0 && !overtaken_fully && v_want < pl_spd + 5.0) {
+            v_want = pl_spd + 5.0; /* don't stall behind player during lane changes */
+        }
+    } else if (police && g_cars[0] && (g_cars[0]->bits[2] & 1)) {
         int d = c->node - g_cars[0]->node;
         double pl_spd = (double)g_cars[0]->speed_abs / 65536.0;
 
@@ -2247,8 +2368,12 @@ static void drive_other_controls(race_car *c)
             a_lat = 4.0;
         if (a_brk < 4.0)
             a_brk = 4.0;
-        if (a_brk > 14.0)
-            a_brk = 14.0;
+        {
+            double brk_cap = (police && g_opp.police_speed > 100)
+                           ? 14.0 * g_opp.police_speed / 100.0 : 14.0;
+            if (a_brk > brk_cap)
+                a_brk = brk_cap;
+        }
 
         for (k = 2; k <= 36; k += 2) {
             int n1 = clamp_track_node(c->node + dir * k);
@@ -2267,6 +2392,8 @@ static void drive_other_controls(race_car *c)
             v_lim = (double)g_track.speeds[((unsigned)n1 >> 2) * 3 + (racer || police ? 0 : 2)];
             if (racer || police)
                 v_lim *= 1.12;
+            if (police && g_opp.police_speed > 100)
+                v_lim *= (double)g_opp.police_speed / 100.0;
             v_node = v_curve < v_lim ? v_curve : v_lim;
             if (v_node < 8.0)
                 v_node = 8.0;
@@ -2291,9 +2418,27 @@ static void drive_other_controls(race_car *c)
         else if (bend_now > 0x80000 && look > 6)
             look = 6;
     }
-    n_look = clamp_track_node(c->node + dir * look);
-
-    lat = c->across_to;
+    if (ram_sideways && g_cars[0]) {
+        const race_car *pl = g_cars[0];
+        int hc = node_heading(c->node) >> 8;
+        int pl_lat = mulr(ea_cos(hc), pl->pos.x - node_i32(c->node, 8))
+                   - mulr(ea_sin(hc), pl->pos.z - node_i32(c->node, 0x10));
+        look = 1;
+        n_look = clamp_track_node(c->node + dir * look);
+        lat = pl_lat + (ram_across >= 0 ? -0x40000 : 0x40000);
+    } else if (lead_front && police && g_opp.police_natural_stop && (c->bits[1] & 4) && g_cars[0]
+        && c->node - g_cars[0]->node >= 1 && c->node - g_cars[0]->node <= 5) {
+        const race_car *pl = g_cars[0];
+        int hc = node_heading(c->node) >> 8;
+        int px = pl->pos.x - (pl->vel.x * 2 / 5) - node_i32(c->node, 8);
+        int pz = pl->pos.z + (pl->vel.z * 2 / 5) - node_i32(c->node, 0x10);
+        look = 2;
+        n_look = clamp_track_node(c->node + dir * look);
+        lat = mulr(ea_cos(hc), px) - mulr(ea_sin(hc), pz);
+    } else {
+        n_look = clamp_track_node(c->node + dir * look);
+        lat = c->across_to;
+    }
     margin = (c->half_wid >> 1) + 0x8000;
     {
         const unsigned char *nd_l = node_ptr(n_look);
@@ -2365,9 +2510,9 @@ static void drive_other_controls(race_car *c)
             cmd = (double)0x1b0000;
         else if (cmd < -(double)0x1b0000)
             cmd = -(double)0x1b0000;
-        want_steer = (int)cmd;
+        want_steer = ram_sideways ? (err >= 0 ? 0x1b0000 : -0x1b0000) : (int)cmd;
     }
-    max_step = 0x38000;
+    max_step = ram_sideways ? 0x38000 * 5 : 0x38000 * 3;
     step = want_steer - c->steer;
     if (step > max_step)
         c->steer += max_step;
@@ -2377,17 +2522,20 @@ static void drive_other_controls(race_car *c)
         c->steer = want_steer;
 
     /* modulate speed if sliding sideways or pointing far off course */
-    if (iabs(err) > 0x200000) {
-        if (v_want > 12.0)
-            v_want = 12.0;
-    } else if (iabs(slip) > 0x120000) {
-        if (v_want > spd * 0.85)
-            v_want = spd * 0.85;
+    if (!ram_sideways) {
+        if (iabs(err) > 0x200000) {
+            if (v_want > 12.0)
+                v_want = 12.0;
+        } else if (iabs(slip) > 0x120000) {
+            if (v_want > spd * 0.85)
+                v_want = spd * 0.85;
+        }
     }
 
     /* throttle & braking using the car's real pedal ramp rates */
     {
         double dv = v_want - spd;
+        double brk_thresh = nat_brake == 1 ? -0.15 : nat_brake == 2 ? -0.3 : -0.8;
 
         if (v_want < 0.5) {
             if (pedal_tick) {
@@ -2395,12 +2543,12 @@ static void drive_other_controls(race_car *c)
                 brake_to(c, spd > 0.5 ? 240 : 120);
             }
             c->handbrake = spd < 1.0 ? 1 : 0;
-        } else if (dv >= -0.8) {
+        } else if (dv >= brk_thresh) {
             int to_thr;
 
             c->handbrake = 0;
             c->braking = 0;
-            if (dv > 2.5)
+            if (dv > 2.5 || (police && g_opp.police_natural_stop && (c->bits[1] & 4) && dv > 0.2))
                 to_thr = 255;
             else if (dv > 0.0)
                 to_thr = 80 + (int)(dv * 70.0);
@@ -2416,7 +2564,21 @@ static void drive_other_controls(race_car *c)
             c->handbrake = 0;
             if (pedal_tick) {
                 throttle_to(c, 0);
-                if (dv < -2.2) {
+                if (nat_brake == 1 && dv < -0.15) {
+                    int to_brk = (int)(-dv * 90.0);
+                    if (to_brk < 60)
+                        to_brk = 60;
+                    if (to_brk > 220)
+                        to_brk = 220;
+                    brake_to(c, to_brk);
+                } else if (nat_brake == 2 && dv < -0.3) {
+                    int to_brk = (int)(-dv * 35.0);
+                    if (to_brk < 25)
+                        to_brk = 25;
+                    if (to_brk > 95)
+                        to_brk = 95;
+                    brake_to(c, to_brk);
+                } else if (dv < -2.2) {
                     int to_brk = (int)((-dv - 1.5) * 32.0);
                     int brk_cap = dv < -12.0 ? 255 : 235;
                     if (to_brk < 40)

@@ -9,7 +9,7 @@
 #include "drive.h"
 
 #define TIMING_SPLITS 85       /* five a lap, seventeen laps */
-#define TIMING_CARS 12
+#define TIMING_CARS 80
 
 /* (the racers checked at the finish are cardraw.h's g_racers, 0x13c18c) */
 typedef struct {

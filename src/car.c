@@ -218,8 +218,8 @@ void cars_remap(race_car *const *cars, int n, const unsigned char *marks, int ch
     int i;
 
     for (i = 0; i < n; i++) {
-        car_pics_remap(cars[i]->pics[0], cars[i]->pics_pal[0], marks[i], chase && i == 2);
-        car_pics_remap(cars[i]->pics[1], cars[i]->pics_pal[1], marks[i], chase && i == 2);
+        car_pics_remap(cars[i]->pics[0], cars[i]->pics_pal[0], marks[i], chase && cars[i]->police);
+        car_pics_remap(cars[i]->pics[1], cars[i]->pics_pal[1], marks[i], chase && cars[i]->police);
         if (i < 2)             /* (their near models' colours matched again, 0x976c0) */
             model_match_colours(&cars[i]->near_m);
     }
@@ -227,13 +227,20 @@ void cars_remap(race_car *const *cars, int n, const unsigned char *marks, int ch
 
 void cars_queue_colours(race_car *const *cars, int n, unsigned char *marks)
 {
-    int i;
+    int i, traffic_pal = 0;
 
+    for (i = 0; i < n; i++)
+        marks[i] = 0;
     for (i = 0; i < n; i++) {
+        int ti;
+
         if (cars[i]->police)
             continue;
-        pal_queue_piece(exe_i32(0xfda30 + 4 * i), exe_i32(0xfda58 + 4 * i), cars[i]->colours); /* SE: 0xf6ea0, 0xf6ec8 */
-        marks[i] = *exe_at(0xfda80 + 4 * i, 1); /* SE: 0xf6ef0 */
+        ti = (i == 0 || (cars[i]->bits[0] & 4)) ? i : (traffic_pal < 6 ? 3 + traffic_pal++ : -1);
+        if (ti < 0)
+            continue;
+        pal_queue_piece(exe_i32(0xfda30 + 4 * ti), exe_i32(0xfda58 + 4 * ti), cars[i]->colours); /* SE: 0xf6ea0, 0xf6ec8 */
+        marks[i] = *exe_at(0xfda80 + 4 * ti, 1); /* SE: 0xf6ef0 */
         if (marks[i])
             pal_queue_piece(marks[i], 1, exe_at(0xfdaec + 3 * cars[0]->number, 3)); /* SE: 0xf6f5c */
     }

@@ -120,6 +120,9 @@ int drive_key_scan(int code);
    W together with the automatic both gear keys */
 unsigned drive_keyboard(int mirrored);
 
+/* set player steering turn/return speed percentages (10..300; 100 = original) */
+void drive_set_steer_speeds(int turn_pct, int return_pct);
+
 /* every second step (flag 4): the control word applied (0x10400) */
 void drive_controls(race_car *c);
 /* every step: the car's kind's routine (0x13c1b8: 2 drive_player 0x382d0, 4 the crash's

@@ -4,6 +4,7 @@
 #include "files.h"
 #include "racepal.h"
 #include "roaddraw.h"
+#include "sky.h"
 #include "track.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -106,6 +107,7 @@ void trackfam_free(void)
 
     for (i = 0; i < g_fam.nmodels; i++)
         model_free(&g_fam.models[i]);
+    sky_free_improved();
     free(g_fam.file);
     memset(&g_fam, 0, sizeof g_fam);
 }
@@ -245,6 +247,7 @@ int trackfam_load(const char *name, int family, int kind)
     f->horizon_pal = find_any_case(f->horizon, n) + 16;
     to_6_bits(f->horizon, f->horizon_pal);
     pal_tint(0, 0x100, f->horizon_pal);
+    sky_load_improved(name);
     pal_queue_remap(f->horizon, f->horizon_pal);
     for (i = 0; i < count; i++)
         pal_queue_remap(count == 1 ? banks[0] : banks[i], f->road_pal);

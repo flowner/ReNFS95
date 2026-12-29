@@ -17,7 +17,19 @@ if(PkgConfig_FOUND)
   pkg_check_modules(SDL2 QUIET sdl2)
 endif()
 if(NOT SDL2_FOUND)
-  find_package(SDL2 REQUIRED)
+  find_package(SDL2 QUIET)
+endif()
+if(NOT SDL2_FOUND)
+  if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/../renfs/third_party/SDL2/include" AND EXISTS "/usr/lib/x86_64-linux-gnu/libSDL2-2.0.so.0")
+    set(SDL2_FOUND TRUE)
+    set(SDL2_INCLUDE_DIRS
+      "${CMAKE_CURRENT_SOURCE_DIR}/../renfs/third_party/SDL2/include"
+      "${CMAKE_CURRENT_SOURCE_DIR}/../renfs/third_party/SDL2/include/SDL2")
+    set(SDL2_LDFLAGS "/usr/lib/x86_64-linux-gnu/libSDL2-2.0.so.0")
+    set(SDL2_CFLAGS_OTHER "")
+  else()
+    find_package(SDL2 REQUIRED)
+  endif()
 endif()
 
 add_executable(renfs95

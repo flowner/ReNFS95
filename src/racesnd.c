@@ -704,30 +704,44 @@ static void near_car(int ch, race_car *c, int lvl)
    under a bridge, and the two cars heard loudest (near and fast) on channels 2 and 3 */
 static void others(void)
 {
-    race_car *w = g_cars[heard()], *p = g_cars[2], *best = 0, *second = 0, *siren = 0, *t;
+    race_car *w = g_cars[heard()], *best = 0, *second = 0, *siren = 0, *t;
     int lv1 = 0, lv2 = 0, near = 0, sdist = 0, i, k;
 
-    if (g_drive.chase && (p->part & 4) && iabs(p->node - w->node) < 0x40) {
-        if (w->state != 4 && p->state != 4) {
-            k = (0x40 - iabs(p->node - w->node)) / 8;
-            g_hud.radar = k > 6 ? 6 : k < 0 ? 0 : k;
-            near = 1;
-        }
-        if (g_hud.radar && p->node <= w->node)
-            g_hud.radar /= 2;
-        if (p->bits[2] & 0xc) {
-            k = dist_to(p);
-            if (k < 0x400000) {
-                siren = p;
-                sdist = k;
+    if (g_drive.chase) {
+        int max_radar = 0;
+
+        for (i = g_field; i < g_field + g_drive.police && i < g_ncars; i++) {
+            race_car *p = g_cars[i];
+
+            if (!p || !(p->part & 4))
+                continue;
+            if (iabs(p->node - w->node) < 0x40) {
+                if (w->state != 4 && p->state != 4) {
+                    int r;
+                    k = (0x40 - iabs(p->node - w->node)) / 8;
+                    r = k > 6 ? 6 : k < 0 ? 0 : k;
+                    if (r && p->node <= w->node)
+                        r /= 2;
+                    if (r > max_radar)
+                        max_radar = r;
+                    near = 1;
+                }
+            }
+            if (p->bits[2] & 0xc) {
+                k = dist_to(p);
+                if (k < 0x400000 && (!siren || k < sdist)) {
+                    siren = p;
+                    sdist = k;
+                }
             }
         }
+        g_hud.radar = max_radar;
     }
     for (i = 0; i < g_ncars; i++) {
         race_car *c = g_cars[i];
         const race_camera *cam = g_camera;
         int dx, dy, dz, s, d, v;
-        if ((g_drive.chase && i == 2) || c == w || !(c->part & 4))
+        if ((g_drive.chase && c->police) || c == w || !(c->part & 4))
             continue;
         dx = iabs(c->pos.x - cam->pos.x);
         dy = iabs(c->pos.y - cam->pos.y);
@@ -765,7 +779,7 @@ static void others(void)
         int angle = angle_to(siren), bend = 0x40, d = doppler(siren);
         if (d && iabs(g_rsnd.siren_node - siren->node) < 2) {
             bend = d * 0x40 / 256;
-            if (p->state == 3)
+            if (siren->state == 3)
                 g_rsnd.siren_bend = bend;
             else if (--g_rsnd.siren_bend < 5)
                 g_rsnd.siren_bend = 1;
@@ -788,8 +802,8 @@ static void others(void)
         channel_stop(0xb);
         g_rsnd.siren_on = 0;
     }
-    if (g_drive.chase)
-        g_rsnd.siren_node = p->node;
+    if (g_drive.chase && siren)
+        g_rsnd.siren_node = siren->node;
 
     /* a car keeps its channel */
     if (best == g_rsnd.near[1] || second == g_rsnd.near[0]) {

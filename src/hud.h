@@ -54,9 +54,8 @@ typedef struct {
     int nodes[8];              /* each racer's */
     int place;                 /* 0x12b8c8: the player's place */
     unsigned char places[8];   /* 0x12bd33: each racer's */
-    int cop;                   /* the police car on the map (0x13c254 +0x51a & 4, the
-                                  police on 0x12dd08, head to head) */
-    int cop_node;
+    int n_cops;                /* active police cars on the map */
+    int cop_nodes[10];
     int driver;                /* in the driver's seat (camera mode 0, 0x12ba2c = 0) */
 } hud_map_state;
 
@@ -118,6 +117,8 @@ void hud_frame(const hud_car *c);
 void hud_map(const hud_map_state *m);
 /* the mirror's picture turned round, left for right (0x96240), once it is painted */
 void hud_mirror_flip(void);
+/* position of the rear-view mirror when drawn outside the car (centered below status bar) */
+void hud_outside_mirror_pos(int mw, int *x0, int *y0);
 
 /* the views from outside the car (camera modes 2 ..): the background of tiles, the
    status bar, a border round the view's box (x, y, w, h) and the small rev counter,

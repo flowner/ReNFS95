@@ -47,8 +47,8 @@
 #include <string.h>
 #include <time.h>
 
-/* at most: two racers, the police car and six of the traffic, or eight racers */
-#define RACE_CARS 9
+/* at most: two racers, up to 10 police cars and up to 60 traffic cars, or eight racers */
+#define RACE_CARS RACE_CARS_MAX
 #define MIRROR_SECTIONS 4      /* 0x13661c */
 
 race_codes g_race_codes;
@@ -66,7 +66,7 @@ static const char *const track_names[9] = { "cy", "cl", "al", "tr1", "tr2", "tr6
    cars by the player's class, in turn; a head to head: the opponent, the police car and
    six of the twelve traffic cars, drawn from the random numbers (0xeab70) without
    repeats. The count */
-static int race_car_ids(int *ids, int type, int player, int opp, int field, int chase,
+static int race_car_ids(int *ids, int type, int player, int opp, int field, int n_police,
                         int traffic)
 {
     int base = config_word(0x87) & 0xff ? 100 : 200, used[12] = { 0 }, n, i, k;
@@ -85,13 +85,15 @@ static int race_car_ids(int *ids, int type, int player, int opp, int field, int 
             ids[i] = classes[c][i % 3] + base;
         return 8;
     }
-    if (chase)
-        ids[2] = 400;
+    for (i = 0; i < n_police; i++)
+        ids[field + i] = 400;
     ids[1] = opp + 200;
-    n = field + chase;
+    n = field + n_police;
     for (i = 0; i < traffic; i++) {
         int tries = 0;
 
+        if (i > 0 && (i % 12) == 0)
+            memset(used, 0, sizeof used);
         do
             k = (int)(opponent_random() * 12 >> 16);
         while (used[k] && ++tries < 10000);
@@ -334,7 +336,7 @@ static void draw_mirror(race_camera *cam, const int *m, int mirror_ext_w, int mi
                w->dy * (use_hi ? mirror_rs : 1), rw, rh);
     if (g_full_mirror) {
         int saved_mirror = g_road_mirror;
-        int yaw_off = cam->mode == 0 ? cam_road_yaw_diff(cam) : 0;
+        int yaw_off = cam_road_yaw_diff(cam);
 
         g_road_mirror = 0;
         if (yaw_off <= 0x400000) {
@@ -516,13 +518,16 @@ int race_run(void)
     race_camera cam;
     road_window win;
     const view_window *w;
-    int i, k, eye, horizon, redline, near, ncars, type, field, chase, traffic, player, opp;
+    int i, k, eye, horizon, redline, near, ncars, type, field, chase, n_police, traffic, player, opp;
+    int traffic_density, max_police, police_freq, police_speed, police_natural_stop;
+    int steer_turn, steer_return;
+    replay_cfg rcfg;
     int grid[8] = { 7, 6, 2, 3, 4, 5, 1, 0 };
     char name[8];
     hud_car driver;
     hud_map_state map;
     unsigned start, now;
-    int mirror_skip = 0, redraw, in_seat = 1, seat, settle = 0, family, fam_kind;
+    int mirror_skip = 0, last_mirror_node = -1, redraw, in_seat = 1, seat, settle = 0, family, fam_kind;
     unsigned done = 0;
     const char *car;
 
@@ -567,6 +572,68 @@ int race_run(void)
     traffic = rec_get(REC_TRAFFIC);
     if (traffic < 0 || traffic > 6)
         traffic = 0;
+    if (g_replay.from_menu) {
+        replay_get_cfg(&rcfg);
+        traffic_density = rcfg.traffic_density;
+        max_police = rcfg.max_police;
+        police_freq = rcfg.police_freq;
+        police_speed = rcfg.police_speed;
+        police_natural_stop = rcfg.police_natural_stop;
+        steer_turn = rcfg.steer_turn_speed;
+        steer_return = rcfg.steer_return_speed;
+        g_other_physics = rcfg.other_physics;
+    } else {
+        traffic_density = files_cfg_get("traffic_density", 10);
+        if (traffic_density < 0)
+            traffic_density = 0;
+        else if (traffic_density > 100)
+            traffic_density = 100;
+        max_police = files_cfg_get("max_police", 1);
+        if (max_police < 1)
+            max_police = 1;
+        else if (max_police > 10)
+            max_police = 10;
+        police_freq = files_cfg_get("police_freq", 10);
+        if (police_freq < 0)
+            police_freq = 0;
+        else if (police_freq > 100)
+            police_freq = 100;
+        police_speed = files_cfg_get("police_speed", 100);
+        if (police_speed < 75)
+            police_speed = 75;
+        else if (police_speed > 200)
+            police_speed = 200;
+        police_natural_stop = files_cfg_get("police_natural_stop", 0) != 0;
+        g_other_physics = getenv("RENFS_OTHER_PHYSICS") ? atoi(getenv("RENFS_OTHER_PHYSICS")) != 0
+                                                        : files_cfg_get("other_car_physics", 0) != 0;
+        steer_turn = files_cfg_get("steer_turn_speed", 100);
+        steer_return = files_cfg_get("steer_return_speed", 100);
+        rcfg.other_physics = g_other_physics;
+        rcfg.steer_turn_speed = steer_turn;
+        rcfg.steer_return_speed = steer_return;
+        rcfg.traffic_density = traffic_density;
+        rcfg.max_police = max_police;
+        rcfg.police_freq = police_freq;
+        rcfg.police_speed = police_speed;
+        rcfg.police_natural_stop = police_natural_stop;
+        replay_set_cfg(&rcfg);
+    }
+    g_opp.police_speed = police_speed;
+    g_opp.police_natural_stop = police_natural_stop;
+    if (traffic > 0) {
+        if (traffic_density == 0)
+            traffic = 0;
+        else {
+            traffic = (traffic * traffic_density + 5) / 10;
+            if (traffic < 1)
+                traffic = 1;
+            if (traffic > 60)
+                traffic = 60;
+        }
+    }
+    n_police = (chase && police_freq > 0) ? max_police : 0;
+    if (n_police == 0)
+        chase = 0;
     player = rec_get(REC_ENTRY + ENT_CAR);
     opp = rec_get(REC_ENTRY + REC_ENTRY_SIZE + ENT_CAR);
     g_drive.catch_up = rec_get(REC_CATCH_UP);
@@ -596,7 +663,7 @@ int race_run(void)
     now = (unsigned)rec_get(REC_TIME);
     collide_seed(now);
     opponent_seed(now);
-    ncars = race_car_ids(ids, type, player, opp, field, chase, traffic);
+    ncars = race_car_ids(ids, type, player, opp, field, n_police, traffic);
 
     /* race_main 0x6356c: the loading picture, then the loading */
     g_car_render_dist = files_cfg_get("car_render_dist", 0) != 0;
@@ -606,11 +673,8 @@ int race_run(void)
     }
     g_keep_dash = files_cfg_get("keep_dash", 0) != 0;
     g_full_mirror = (files_cfg_get("full_mirror", 0) != 0) || g_keep_dash;
-    if (g_replay.from_menu)
-        g_other_physics = replay_has_other_physics();
-    else
-        g_other_physics = getenv("RENFS_OTHER_PHYSICS") ? atoi(getenv("RENFS_OTHER_PHYSICS")) != 0
-                                                        : files_cfg_get("other_car_physics", 0) != 0;
+    int mirror_all = files_cfg_get("mirror_all_cameras", 0) != 0;
+    drive_set_steer_speeds(steer_turn, steer_return);
     drive_other_reset();
     race_slide(player);
     /* the family (0x12c340, race_run 0x374ed): the mirrored and the rally's 1, else the
@@ -640,8 +704,8 @@ int race_run(void)
     snprintf(g_drive.track, sizeof g_drive.track, "%s", name);
     /* the best lap to beat: the track's lap record (load_dash 0x2e8d4) */
     g_drive.best_lap = S32(g_config, 0xd0 + g_drive.kind * 0xa6b);
-    g_drive.chase = chase;     /* (0x12dd08, 0x12da34) */
-    g_drive.police = chase;
+    g_drive.chase = n_police > 0;     /* (0x12dd08, 0x12da34) */
+    g_drive.police = n_police;
     memset(&g_crash, 0, sizeof g_crash);
     if (!smoke_load(&g_crash.smoke))       /* (after cars_create 0x51388) */
         return 0;
@@ -686,8 +750,8 @@ int race_run(void)
         if (g_other_physics && !drive_load_other(&cars[i], ids[i]))
             return 0;
     }
-    if (chase)
-        cars[field].bits[0] |= 8;
+    for (i = 0; i < n_police; i++)
+        cars[field + i].bits[0] |= 8;
     eye = S32(cars[0].spec, 0x36c);         /* the driver's eyes above the road */
     horizon = S32(cars[0].spec, 0x370);     /* where the horizon is in the view */
     redline = S32(cars[0].spec, 0xac);      /* the engine's red line */
@@ -709,6 +773,8 @@ int race_run(void)
        on (0x12da30 = 1, 0x12da34), the chase of 0x6577c */
     pal_remap(g_dash.file.d, g_dash.pal);
     dash_remap_wide();
+    sky_remap_improved();
+    sky_set_improved(files_cfg_get("improved_sky", 0));
     pal_tint(0, 0x100, g_dash.pal);
     cars_remap(list, ncars, marks, chase);
     hud_colours();             /* 0x55abc: the HUD's colours, then the shade table */
@@ -759,7 +825,8 @@ int race_run(void)
     g_race_type = type;
     g_field = field;
     g_humans = 1;
-    memcpy(g_car_marks, marks, RACE_CARS);
+    memset(g_car_marks, 0, sizeof g_car_marks);
+    memcpy(g_car_marks, marks, (size_t)ncars);
     for (i = 0; i < ncars; i++)
         cars[i].part = 7;      /* (+0x51a: driven, their finish checked, meeting the others) */
     /* the race's timing (race_start 0x506dc): the settings' laps (CONFIG.DAT +0xb1,
@@ -790,6 +857,8 @@ int race_run(void)
     snd_time(clock_ticks());
     rsnd_load(cars[0].number, opp, g_drive.kind);
     rsnd_engine_on();
+    g_opp.traffic_density = traffic_density;
+    g_opp.police_freq = police_freq;
     opponent_start();
     if (g_other_physics)
         for (i = 1; i < field; i++)
@@ -799,6 +868,8 @@ int race_run(void)
     {
         int max_ext = g_dash.wide_16x9.mirror_ext_w > g_dash.wide_16x10.mirror_ext_w
                       ? g_dash.wide_16x9.mirror_ext_w : g_dash.wide_16x10.mirror_ext_w;
+        if (max_ext < H(25, 50))
+            max_ext = H(25, 50);
         int omw = g_dash.place[1][0] - g_dash.place[0][0] + 1;
         int omh = g_dash.place[1][1] - g_dash.place[0][1] + 1;
         if (omw > 0 && omh > 0) {
@@ -941,12 +1012,15 @@ int race_run(void)
         }
         /* (the road behind for the mirror: 0x50070's end, when the camera's node changed
            or an object was knocked over: 0x5004c sets the camera's flag) */
+        int seat_now = (cam.mode == 0 && !g_hud.no_dash);
+        int mirror_node = (!seat_now && mirror_all && cam.car) ? cam.car->node : cam.node;
         if (g_full_mirror) {
-            if (g_track.last_kinds < 0 || g_road_back.base != quarter(cam.node))
-                road_gather_back(cam.node, g_rkeys.drawn * g_scene_dist);
-        } else if (cam.flags || g_track.last_kinds < 0) {
-            road_gather_behind(cam.node, MIRROR_SECTIONS);
+            if (g_track.last_kinds < 0 || g_road_back.base != quarter(mirror_node))
+                road_gather_back(mirror_node, g_rkeys.drawn * g_scene_dist);
+        } else if (cam.flags || g_track.last_kinds < 0 || mirror_node != last_mirror_node) {
+            road_gather_behind(mirror_node, MIRROR_SECTIONS);
         }
+        last_mirror_node = mirror_node;
         cam.flags = 0;
 
         cars_list();           /* (the race's step does this) */
@@ -965,7 +1039,6 @@ int race_run(void)
             view_set_mode(cam.ahead, cam.ahead->current, 0);
             settle = 1;
         }
-        int seat_now = (cam.mode == 0 && !g_hud.no_dash);
         int full_out = (!seat_now && cam.ahead->current == cam.ahead->layout);
         int extend_on = files_cfg_get("extend_screen", 0) && g_view_res && g_view_detail == 0
                         && g_rkeys.window == 0 && full_out;
@@ -993,31 +1066,51 @@ int race_run(void)
         view_matrix(&cam);
         g_camera_m = m;
         skid_rows(cam.node);
-        cars_seen(cam.node);
+        cars_seen(cam.node, mirror_node);
         w = g_view_now->win;
         /* the mirror (race_draw_frame 0x5be17), every other frame with the settings'
            +0x87, shown each frame while the camera has one */
-        g_hud.mirror = cam.mirror_on;
+        int want_mirror = seat_now ? cam.mirror_on : mirror_all;
+        int omw = g_dash.place[1][0] - g_dash.place[0][0] + 1;
+        int omh = g_dash.place[1][1] - g_dash.place[0][1] + 1;
+        g_hud.mirror = want_mirror;
         g_dash_active = (g_keep_dash && cam.mode == 0);
         g_cam_rolled = (g_dash_active && (cam_roll_abs(&cam) > 0x0c0000 || cam_pitch_abs(&cam) > 0x200000));
-        int mirror_ext_w = seat_wide ? seat_wide->mirror_ext_w : 0;
-        int mirror_rs = (g_full_mirror && seat_now && use_comp && active_rs > 1 && mirror_hi_pix)
+        int out_ext = g_dash.wide_16x9.mirror_ext_w > 0 ? g_dash.wide_16x9.mirror_ext_w : H(25, 50);
+        int mirror_ext_w = seat_now ? (seat_wide ? seat_wide->mirror_ext_w : 0)
+                                    : (mirror_all ? out_ext : 0);
+        int mirror_rs = (g_full_mirror && want_mirror && use_comp && active_rs > 1 && mirror_hi_pix)
                         ? active_rs : 1;
-        if (cam.mirror_on && (!config_word(0x87) || (mirror_skip ^= 1))) {
+        if (want_mirror && (!config_word(0x87) || (mirror_skip ^= 1)
+                            || in_seat != seat_now || g_hud_mirror.w != omw + mirror_ext_w)) {
             g_rs = 1;
             near = road_transform(&cam.pos, m, cam.node);
-            draw_mirror(&cam, m, mirror_ext_w, mirror_rs, mirror_hi_pix);
+            if (!seat_now && cam.car) {
+                race_camera mcam;
+                const race_camera *saved_cam = g_camera;
+                camera_car_mirror(&cam, &mcam);
+                g_camera = &mcam;
+                draw_mirror(&mcam, m, mirror_ext_w, mirror_rs, mirror_hi_pix);
+                g_camera = saved_cam;
+                view_select(&cam, 0);
+                g_camera_m = m;
+            } else {
+                draw_mirror(&cam, m, mirror_ext_w, mirror_rs, mirror_hi_pix);
+            }
         }
         if (seat_now && g_hud.mirror && mirror_rs > 1) {
-            int omw = g_dash.place[1][0] - g_dash.place[0][0] + 1;
-            int omh = g_dash.place[1][1] - g_dash.place[0][1] + 1;
             video_hires_set_mirror(mirror_hi_pix, omw + mirror_ext_w, omh,
                                    g_dash.place[0][0], g_dash.place[0][1], mirror_rs);
-        } else if (seat_wide && g_hud.mirror && g_hud_mirror.pix)
+        } else if (seat_wide && g_hud.mirror && g_hud_mirror.pix) {
             video_hires_set_mirror(g_hud_mirror.pix, g_hud_mirror.w, g_hud_mirror.h,
                                    g_dash.place[0][0], g_dash.place[0][1], 1);
-        else
+        } else if (!seat_now && g_hud.mirror && mirror_rs > 1) {
+            int mx0, my0, mw = omw + mirror_ext_w;
+            hud_outside_mirror_pos(mw, &mx0, &my0);
+            video_hires_set_mirror(mirror_hi_pix, mw, omh, mx0, my0, mirror_rs);
+        } else {
             video_hires_set_mirror(0, 0, 0, 0, 0, 1);
+        }
         win.x = w->x;
         win.y = w->y;
         win.w = w->cw;
@@ -1134,6 +1227,10 @@ int race_run(void)
         map.place = g_timing.place_shown;   /* (the last frame's, as the map comes first) */
         memcpy(map.places, g_timing.places, sizeof map.places);
         map.driver = cam.mode == 0 && !g_hud.no_dash;
+        map.n_cops = 0;
+        for (i = field; i < field + g_drive.police && i < ncars && map.n_cops < 10; i++)
+            if (cars[i].part & 4)
+                map.cop_nodes[map.n_cops++] = cars[i].node;
         g_hud.cam_mode = cam.mode;
         g_hud.running = g_drive.state == 1;
         g_hud.stopped = g_timing.stopped;

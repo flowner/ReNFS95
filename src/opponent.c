@@ -350,7 +350,10 @@ static void plan(race_car *c, int prev)
     vec3 dir, vel;
 
     /* the car's acceleration at its speed, and at the speed below */
-    k = iabs(c->road_speed >> 16) + 1;
+    if (POLICE(c) && g_opp.police_speed > 0 && g_opp.police_speed != 100)
+        k = (int)((long long)iabs(c->road_speed >> 16) * 100 / g_opp.police_speed) + 1;
+    else
+        k = iabs(c->road_speed >> 16) + 1;
     if (k > 99)
         k = 99;
     a = c->accel[k];
@@ -375,6 +378,8 @@ static void plan(race_car *c, int prev)
     if (POLICE(c)) {
         n = 6;
         g = 0x2aaa;
+        if (g_opp.police_speed > 0 && g_opp.police_speed != 100)
+            a = (int)((long long)a * g_opp.police_speed / 100);
     } else if (racer) {
         n = 4;
         g = 0x4000;
@@ -414,6 +419,9 @@ static void plan(race_car *c, int prev)
             c->road_speed = c->speed_to;
         /* (+0x88 is the car itself) */
         if (racer && c->state == 3 && c->road_speed - 0xa0000 > c->speed_to)
+            c->braking = 0x11;
+        else if (g_opp.police_natural_stop && POLICE(c) && c->state == 3
+                 && c->road_speed - 0x40000 > c->speed_to)
             c->braking = 0x11;
     } else if (!b)
         c->road_speed -= brake;
@@ -583,6 +591,65 @@ static void place_racer(race_car *c, int *node)
     *node = g_field > 2 ? 0x20 - 2 * g : 0x20 - g / 2 * 4;
 }
 
+static int any_police_chasing(const race_car *skip)
+{
+    int i;
+
+    for (i = g_field; i < g_field + g_drive.police && i < g_ncars; i++) {
+        const race_car *pc = g_cars[i];
+        if (pc && pc != skip && (pc->part & 4) && (pc->bits[1] & 0x24))
+            return 1;
+    }
+    return 0;
+}
+
+int opponent_is_lead_front_police(const race_car *c)
+{
+    const race_car *pl = g_cars[0], *best = 0;
+    int i, best_dn = 0, best_along = 0;
+
+    if (!c || !pl || !POLICE(c) || !(c->part & 4) || !(c->bits[1] & 4)
+        || (c->bits[2] & 2) || c->state != 3)
+        return 0;
+    for (i = g_field; i < g_field + g_drive.police && i < g_ncars; i++) {
+        const race_car *pc = g_cars[i];
+        int dn, along;
+
+        if (!pc || !(pc->part & 4) || !(pc->bits[1] & 4)
+            || (pc->bits[2] & 2) || pc->state != 3)
+            continue;
+        dn = pc->node - pl->node;
+        if (dn < 0)
+            continue;
+        along = mulr(pc->pos.x - pl->pos.x, pl->road_fwd.x)
+              + mulr(pc->pos.y - pl->pos.y, pl->road_fwd.y)
+              + mulr(pc->pos.z - pl->pos.z, pl->road_fwd.z);
+        if (dn == 0 && along <= pl->body.half[2])
+            continue;
+        if (!best || dn < best_dn || (dn == best_dn && along < best_along)) {
+            best = pc;
+            best_dn = dn;
+            best_along = along;
+        }
+    }
+    return best == c;
+}
+
+static void chase_drop_car(race_car *pc, int p)
+{
+    if (pc) {
+        if (p)
+            pc->bits[2] &= 0xf7;
+        pc->bits[1] &= 0xdb;
+        pc->bits[2] &= p ? 0x87 : 0x8f;
+    }
+    if (!any_police_chasing(pc)) {
+        g_cars[0]->bits[1] &= 0xdb;
+        g_cars[0]->bits[2] &= 0xfe;
+        g_opp.chasing = 0;
+    }
+}
+
 /* 0x7c3f8: the flags of a car placed */
 static void place_flags(race_car *c)
 {
@@ -590,7 +657,7 @@ static void place_flags(race_car *c)
     c->bits[2] &= 0xfd;
     if (c->bits[1] & 0x20)
         c->bits[1] = (c->bits[1] & 0xdb) | 4;
-    else if (POLICE(c))
+    else if (POLICE(c) && !any_police_chasing(c))
         g_opp.chasing = 0;
     if (POLICE(c) && !(c->bits[1] & 4))
         c->part &= ~4;
@@ -689,8 +756,8 @@ static void place(race_car *c, int wait)
     const unsigned char *nd;
     int side, node, w;
 
-    if (g_drive.police == 1 && POLICE(c))
-        g_cars[2]->zone = g_cars[0]->zone;
+    if (g_drive.police && POLICE(c))
+        c->zone = g_cars[0]->zone;
     c->slide_front = c->slide_rear = 0;
     if (c == g_cars[0]) {
         c->bits[1] &= ~0x24;
@@ -720,11 +787,12 @@ static void place_again(race_car *c)
         int n = (c->bits[2] >> 4) + 1;
 
         if (n >= 2) {
-            opponent_chase_drop(1);
+            chase_drop_car(c, 1);
+            c->part &= ~4;
             return;
         }
         c->bits[2] = (unsigned char)((c->bits[2] & 0x8f) | n << 4);
-        g_cars[2]->zone = g_cars[0]->zone;
+        c->zone = g_cars[0]->zone;
         place(c, 0);
         return;
     }
@@ -773,10 +841,15 @@ void opponent_wait(race_car *c)
     c->pos.z = 0x80000;
     if (--c->body.honks)
         return;
-    if (top < c->slot * 16 + 15 || g_opp.traffic - CFG(0x34) >= g_opp.waiting || RACER(c)
-        || (g_drive.options & 4)) {
-        c->body.honks = 1;
-        return;
+    {
+        int t_idx = c->slot - (g_field + g_drive.police);
+        int min_top = (t_idx >= 0 ? ((t_idx % 6) + 3) : c->slot) * 16 + 15;
+
+        if (top < min_top || g_opp.traffic - CFG(0x34) >= g_opp.waiting || RACER(c)
+            || (g_drive.options & 4)) {
+            c->body.honks = 1;
+            return;
+        }
     }
     g_opp.waiting--;
     c->state = 3;
@@ -795,38 +868,72 @@ void opponent_wait(race_car *c)
    the mark says it drives off (& 4) */
 static void police_come(void)
 {
-    race_car *pl = g_cars[0], *pc = g_cars[2];
+    race_car *pl = g_cars[0];
     int at = pl->node, n;
 
-    if (!CFG(0x34) || g_opp.linked == 1)
+    if (!g_drive.police || !CFG(0x34) || g_opp.linked == 1 || g_opp.police_freq <= 0)
         return;
     if (at > g_drive.last_node)
         opponent_chase_drop(1);
     if (at <= g_opp.come_node)
         return;
-    for (n = g_opp.come_node + 0x32; !(pc->part & 4) && n <= at + 0x31; n++) {
-        const unsigned char *nd = node_ptr(n);
-        int across, side;
+    for (n = g_opp.come_node + 0x32; n <= at + 0x31; n++) {
+        race_car *pc = 0;
+        const unsigned char *nd;
+        int across, side, i, spawn = 0, left_edge = 0, parked = 1;
 
-        if (n >= (short)(g_track.head[6] | g_track.head[7] << 8) * 4 || !(nd[0x1a] & 1))
-            continue;
-        if ((int)((rnd() >> 8) & 0x7f) > g_opp.come_odds[(nd[0x1a] & 0x18) >> 3])
+        for (i = g_field; i < g_field + g_drive.police && i < g_ncars; i++) {
+            if (!(g_cars[i]->part & 4)) {
+                pc = g_cars[i];
+                break;
+            }
+        }
+        if (!pc)
             break;
+        if (n >= (short)(g_track.head[6] | g_track.head[7] << 8) * 4)
+            continue;
+        nd = node_ptr(n);
+        if (nd[0x1a] & 1) {
+            int base_odds = g_opp.come_odds[(nd[0x1a] & 0x18) >> 3];
+            int odds = g_opp.police_freq == 10 ? base_odds : base_odds * g_opp.police_freq / 10;
+            if (odds > 128)
+                odds = 128;
+            if ((int)((rnd() >> 8) & 0x7f) <= odds) {
+                spawn = 1;
+                left_edge = (nd[0x1a] & 2) != 0;
+                parked = !(nd[0x1a] & 4);
+            } else if (g_opp.police_freq <= 10) {
+                break;
+            }
+        } else if (g_opp.police_freq > 10 && n >= g_opp.police_next_node
+                   && n > 50 && n < g_drive.last_node - 10) {
+            spawn = 1;
+            left_edge = (node_ptr(0)[4] >> 4 & 15) ? ((rnd() % 3) == 0) : 0;
+            parked = (rnd() % 3) != 0;
+        }
+        if (!spawn)
+            continue;
         pc->bits[2] &= 0xf7;
-        if (nd[0x1a] & 2)
+        if (left_edge)
             across = pc->body.half[0] - (int)((unsigned)nd[2] << 13);
         else
             across = (int)((unsigned)nd[3] << 13) - pc->body.half[0];
-        side = !((node_ptr(0)[4] >> 4 & 15) && (nd[0x1a] & 2));
-        pc->bits[2] &= 0x8f;
+        side = !((node_ptr(0)[4] >> 4 & 15) && left_edge);
+        pc->bits[2] &= 0x87;
         pc->zone = pl->zone;
         pc->bits[1] &= ~0x24;
-        pc->bits[2] &= ~0x08;
-        g_opp.chasing = 0;
+        if (!any_police_chasing(pc))
+            g_opp.chasing = 0;
         place_at(pc, n, side, across, 0);
         pc->part |= 4;
-        if (!(node_ptr(n)[0x1a] & 4))
+        if (parked)
             pc->bits[2] |= 2;
+        if (g_opp.police_freq > 10) {
+            int gap = (175 + (int)(rnd() % 151)) * 10 / g_opp.police_freq;
+            if (gap < 15)
+                gap = 15;
+            g_opp.police_next_node = n + gap;
+        }
         break;
     }
     g_opp.come_node = at;
@@ -926,43 +1033,60 @@ static void police_pull_over(race_car *c, int l, int *s)
 
     if (d < 0 && (c->bits[1] & 0x24) && !(c->bits[2] & 8))
         c->bits[2] |= 8;
-    if (lim <= g_opp.ticks && g_opp.ticks - 4 < lim && (c->bits[1] & 0x24) && g_drive.state == 1)
+    if (lim <= g_opp.ticks && g_opp.ticks - 4 < lim && (c->bits[1] & 0x24) && g_drive.state == 1
+        && g_opp.long_chase_tick != g_opp.ticks) {
+        g_opp.long_chase_tick = g_opp.ticks;
         g_opp.long_chases++;
+    }
     if ((c->bits[1] & 4) && !pl->crashing) {
-        if (c->road_speed < 0x10000 && pl->speed_abs < 0x10000 && (pl->bits[2] & 1)) {
-            int p = pl->slot;
-
-            if (lim > g_opp.ticks) {
-                if (g_drive.state == 1)
-                    g_timing.warnings[p]++;
-                g_opp.warning_up = 1;
-                g_opp.msg_time = -1000;
-                pl->body.honks = CFG(0x24);
+        int stopped_ok = g_opp.police_natural_stop
+                       ? (pl->speed_abs < 0x10000
+                          && ((pl->bits[2] & 1) || d >= 1
+                              || (iabs(d) <= 5 && c->road_speed < 0x10000)))
+                       : (c->road_speed < 0x10000 && pl->speed_abs < 0x10000 && (pl->bits[2] & 1));
+        if (stopped_ok) {
+            if (g_opp.police_natural_stop) {
+                if (g_opp.police_ticket_wait == 0) {
+                    g_opp.police_ticket_wait = 48;
+                    pl->bits[2] |= 1;
+                }
             } else {
-                if (g_drive.state == 1)
-                    g_timing.tickets[p]++;
-                g_opp.ticket_up = 1;
-                g_opp.msg_time = -1000;
-                pl->body.honks = CFG(0x28);
+                int p = pl->slot;
+
+                if (lim > g_opp.ticks) {
+                    if (g_drive.state == 1)
+                        g_timing.warnings[p]++;
+                    g_opp.warning_up = 1;
+                    g_opp.msg_time = -1000;
+                    pl->body.honks = CFG(0x24);
+                } else {
+                    if (g_drive.state == 1)
+                        g_timing.tickets[p]++;
+                    g_opp.ticket_up = 1;
+                    g_opp.msg_time = -1000;
+                    pl->body.honks = CFG(0x28);
+                }
+                /* (then the crash's sound if the car watched is thrown about: it was just
+                   made to wait, so never) */
+                pl->state = 1;
+                c->bits[1] &= ~4;
+                c->bits[2] &= ~8;
+                pl->bits[2] &= 0xfe;
+                g_opp.chasing = 0;
+                g_opp.ticks = 0;
+                put_back_all();
+                pull_aside(pl, l >= 0);
+                if (g_timing.tickets[p] > 1 && g_drive.state == 1) {
+                    g_timing.result = 4;
+                    g_timing.finish[p] = 0;
+                }
             }
-            /* (then the crash's sound if the car watched is thrown about: it was just
-               made to wait, so never) */
-            pl->state = 1;
-            c->bits[1] &= ~4;
-            c->bits[2] &= ~8;
-            pl->bits[2] &= 0xfe;
-            g_opp.chasing = 0;
-            g_opp.ticks = 0;
-            put_back_all();
-            pull_aside(pl, l >= 0);
-            if (g_timing.tickets[p] > 1 && g_drive.state == 1) {
-                g_timing.result = 4;
-                g_timing.finish[p] = 0;
-            }
-        } else if (d > 2 || (d >= 0 && pl->speed_abs < 0x30000 && c->road_speed < 0x30000))
+        } else if (d > 2 || (d >= 0 && pl->speed_abs < 0x30000 && c->road_speed < 0x30000)
+                   || (g_opp.police_natural_stop && (d >= 1 || (iabs(d) <= 5 && pl->speed_abs < 0x4786c))))
             pl->bits[2] |= 1;
     }
-    if ((c->bits[1] & 0x80) || (pl->bits[2] & 1)) {
+    if (((c->bits[1] & 0x80) || (pl->bits[2] & 1))
+        && !(g_opp.police_natural_stop && (c->bits[1] & 4))) {
         int n = c->node, blocked, left, right;
         const unsigned char *nd;
 
@@ -1101,7 +1225,7 @@ void opponent_drive(race_car *c)
             if (POLICE(c)) {
                 if (opponent_near(c->node))
                     replay_mark(0x52);
-                opponent_chase_drop(0);
+                chase_drop_car(c, 0);
             }
         }
     } else
@@ -1180,22 +1304,54 @@ void opponent_drive(race_car *c)
 
 void opponent_chase_drop(int p)
 {
-    race_car *pc = g_ncars > 2 ? g_cars[2] : 0, *pl = g_cars[0];
+    race_car *pl = g_cars[0];
+    int i;
 
-    if (g_drive.police != 1)
+    if (!g_drive.police)
         return;
-    if (pc) {
+    for (i = g_field; i < g_field + g_drive.police && i < g_ncars; i++) {
+        race_car *pc = g_cars[i];
+        if (!pc)
+            continue;
         if (p)
             pc->bits[2] &= 0xf7;
         pc->bits[1] &= 0xdb;
+        pc->bits[2] &= p ? 0x87 : 0x8f;
     }
     pl->bits[1] &= 0xdb;
     pl->bits[2] &= 0xfe;
-    if (pc) {
-        pc->bits[1] &= 0xdb;
-        pc->bits[2] &= 0x87;
-    }
     g_opp.chasing = 0;
+}
+
+void opponent_police_ticket(race_car *pl)
+{
+    int p = pl->slot, lim = CFG(0x1c);
+
+    if (p < 0 || p >= DRIVE_PLAYERS)
+        return;
+    if (lim > g_opp.ticks) {
+        if (g_drive.state == 1)
+            g_timing.warnings[p]++;
+        g_opp.warning_up = 1;
+        g_opp.msg_time = -1000;
+        pl->body.honks = CFG(0x24);
+    } else {
+        if (g_drive.state == 1)
+            g_timing.tickets[p]++;
+        g_opp.ticket_up = 1;
+        g_opp.msg_time = -1000;
+        pl->body.honks = CFG(0x28);
+    }
+    pl->state = 1;
+    pl->bits[2] &= 0xfe;
+    g_opp.chasing = 0;
+    g_opp.ticks = 0;
+    put_back_all();
+    pull_aside(pl, 1);
+    if (g_timing.tickets[p] > 1 && g_drive.state == 1) {
+        g_timing.result = 4;
+        g_timing.finish[p] = 0;
+    }
 }
 
 /* 0x7c030's loop: a player's car put back on the road after its crash puts back the
@@ -1263,13 +1419,13 @@ void opponent_recover(race_car *c)
 
     if (g_other_physics) {
         if (POLICE(c))
-            opponent_chase_drop(1);
+            chase_drop_car(c, 1);
         drive_other_recover_step(c);
         return;
     }
 
     if (POLICE(c))
-        opponent_chase_drop(1);
+        chase_drop_car(c, 1);
     /* the turning eased out: a turn one way by d a step; the other way (positive) the
        original eases it too, then clears whatever is left at once */
     if (c->yaw_rate > 0)
@@ -1393,8 +1549,36 @@ void opponent_target_speed(race_car *c)
         if (POLICE(c) && (c->bits[1] & 4)) {
             int d = c->progress - g_cars[0]->progress;
 
-            if (d >= 4 || (d >= -2 && g_opp.ticks < 900
-                           && limit_at(c->node, 2) < g_cars[0]->road_speed))
+            if (g_opp.police_natural_stop) {
+                const race_car *pl = g_cars[0];
+                int touching = c->police_touch_step > 0 && g_drive.steps - c->police_touch_step <= 18;
+                int rx = c->pos.x - pl->pos.x, ry = c->pos.y - pl->pos.y, rz = c->pos.z - pl->pos.z;
+                int along = p8(rx, pl->road_fwd.x) + p8(ry, pl->road_fwd.y) + p8(rz, pl->road_fwd.z);
+                int nose = along + c->body.half[2];
+                int nose_in_player = (iabs(d) <= 2 && nose >= -pl->body.half[2] + 0x10000 && along <= pl->body.half[2]);
+                int lead_front = opponent_is_lead_front_police(c);
+
+                if (g_opp.police_ticket_wait > 0 || (touching && iabs(d) <= 4)
+                    || (pl->speed_abs < 0x4786c && ((pl->bits[2] & 1) || d >= 1 || iabs(d) <= 5))) {
+                    c->speed_to = 0;
+                    return;
+                }
+                if (nose_in_player || (iabs(d) <= 2 && nose >= -pl->body.half[2] - 0x30000 && nose < -pl->body.half[2] + 0x10000)) {
+                    c->speed_to = pl->speed_abs + 0x23c36; /* +5 mph */
+                    return;
+                }
+                if ((d >= 1 && d <= 5) || (d == 0 && along > pl->body.half[2])) {
+                    int drop = lead_front ? 0x15753 : 0x7270; /* 3 mph lead, ~1 mph further */
+                    int target = pl->speed_abs - drop;
+                    c->speed_to = target > 0 ? target : 0;
+                    return;
+                }
+                if (d > 5) {
+                    c->speed_to = lead_front ? pl->speed_abs * 3 / 4 : pl->speed_abs * 9 / 10;
+                    return;
+                }
+            } else if (d >= 4 || (d >= -2 && g_opp.ticks < 900
+                                  && limit_at(c->node, 2) < g_cars[0]->road_speed))
                 c->speed_to = g_cars[0]->speed_abs;
         }
     } else {
@@ -1406,6 +1590,8 @@ void opponent_target_speed(race_car *c)
     r = road_allows(c);
     if (r < c->speed_to || RACER(c))
         c->speed_to = r;
+    if (POLICE(c) && g_opp.police_speed > 0 && g_opp.police_speed != 100 && c->speed_to > 0)
+        c->speed_to = (int)((long long)c->speed_to * g_opp.police_speed / 100);
 }
 
 void opponent_wander(race_car *c)
@@ -1737,6 +1923,14 @@ void opponent_tick(void)
     if (g_opp.off)
         return;
     g_opp.ticks += 4;
+    if (g_opp.police_ticket_wait > 0) {
+        g_opp.police_ticket_wait -= 4;
+        if (g_opp.police_ticket_wait <= 0) {
+            g_opp.police_ticket_wait = 0;
+            if (g_cars[0] && g_cars[0]->state == 2)
+                opponent_police_ticket(g_cars[0]);
+        }
+    }
     opponent_zones();
     {
         int best = 0;
@@ -1912,6 +2106,36 @@ void opponent_tick(void)
             c->across_to += c->lane_offset;
         else
             c->across_to -= c->lane_offset;
+        if (g_opp.police_natural_stop && POLICE(c) && (c->bits[1] & 4) && !(c->bits[2] & 2)) {
+            const race_car *pl = g_cars[0];
+            int d = c->node - pl->node;
+            int rx = c->pos.x - pl->pos.x, ry = c->pos.y - pl->pos.y, rz = c->pos.z - pl->pos.z;
+            int along = p8(rx, pl->road_fwd.x) + p8(ry, pl->road_fwd.y) + p8(rz, pl->road_fwd.z);
+            int across = p8(rx, pl->road_side.x) + p8(ry, pl->road_side.y) + p8(rz, pl->road_side.z);
+            int nose = along + c->body.half[2];
+            int nose_in_player = (iabs(d) <= 2 && nose >= -pl->body.half[2] + 0x10000 && along <= pl->body.half[2]);
+
+            if (nose_in_player) {
+                int lo = c->body.half[0] - road_left(n);
+                int hi = road_right(n) - c->body.half[0];
+                c->across_to = pl->road_off + (across >= 0 ? -0x30000 : 0x30000);
+                if (c->across_to < lo)
+                    c->across_to = lo;
+                else if (c->across_to > hi)
+                    c->across_to = hi;
+            } else if (d >= 1 && d <= 5 && opponent_is_lead_front_police(c)) {
+                int lo = c->body.half[0] - road_left(n);
+                int hi = road_right(n) - c->body.half[0];
+                int prx = pl->pos.x - (pl->vel.x * 2 / 5) - c->road_at.x;
+                int pry = pl->pos.y - c->road_at.y;
+                int prz = pl->pos.z + (pl->vel.z * 2 / 5) - c->road_at.z;
+                c->across_to = p8(prx, c->road_side.x) + p8(pry, c->road_side.y) + p8(prz, c->road_side.z);
+                if (c->across_to < lo)
+                    c->across_to = lo;
+                else if (c->across_to > hi)
+                    c->across_to = hi;
+            }
+        }
         if (g_opp.lane_rule && best != l)
             change_speed(c, nb, l, best, a);
         if (RACER(c) && c->progress < 0x41)
@@ -2010,10 +2234,19 @@ void opponent_start(void)
     g_opp.chasing = 0;
     g_opp.come_node = 0;
     g_opp.long_chases = 0;
+    g_opp.long_chase_tick = -1;
+    g_opp.police_ticket_wait = 0;
+    g_opp.police_next_node = g_opp.police_freq > 10 ? 55 + (175 + (int)(rnd() % 151)) * 10 / g_opp.police_freq : 0;
     for (k = 0; k < 4; k++)
         g_opp.come_odds[k] = exe_i32(0xfdbe8 + 4 * k); /* SE: 0xf7500 */
     /* (the pictures' flags: cleared as the race's screen is set up, 0x31c7d) */
     g_opp.ticket_up = g_opp.warning_up = 0;
     if (g_race_type == 0 || (g_race_type == 1 && g_track.loop))
         CFG(0x34) = 0;
+    if (CFG(0x34) > 0 && g_opp.traffic_density > 10) {
+        CFG(0x34) = (CFG(0x34) * g_opp.traffic_density + 5) / 10;
+        CFG(0x30) = CFG(0x30) * 10 / g_opp.traffic_density;
+        if (CFG(0x30) < 1)
+            CFG(0x30) = 1;
+    }
 }

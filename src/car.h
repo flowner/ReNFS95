@@ -182,6 +182,7 @@ typedef struct {
     int obj_node, obj_index;   /* +0x4ea, +0x4ee: the roadside object it was last tried
                                   against (collide.c): its node, its place in the TRI's
                                   list */
+    int police_touch_step;     /* last g_drive.steps when this police car touched a player */
 } race_car;
 
 /* the car's place on the starting grid (0x7c938): grid its slot (0x12dca0[player]),

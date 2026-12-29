@@ -53,7 +53,7 @@ void cars_list(void)
     }
 }
 
-void cars_seen(int cam_node)
+void cars_seen(int cam_node, int mirror_node)
 {
     int i, node, d, seen_max = 35 * g_scene_dist;
 
@@ -75,7 +75,7 @@ void cars_seen(int cam_node)
     /* 0x677f8: the same for the mirror, its node moved on half way along it */
     {
         int behind_max = g_full_mirror ? 35 * g_scene_dist + 1 : CARS_BEHIND + 1;
-        int ref_node = (int)((unsigned)(cam_node + 1) & g_track.node_mask);
+        int ref_node = (int)((unsigned)(mirror_node + 1) & g_track.node_mask);
 
         if (behind_max > CARS_BEHIND_MAX)
             behind_max = CARS_BEHIND_MAX;
@@ -100,6 +100,26 @@ void cars_seen(int cam_node)
 static int iabs(int v)
 {
     return v > 0 ? v : -v;
+}
+
+static long long frustum_x_limit(int z, int min_mul, int margin_num, int margin_den)
+{
+    int x0, y0, x1, y1, half_w;
+    long long lim = (long long)z * min_mul;
+
+    if (z <= 0 || g_view.focal <= 0)
+        return lim;
+    raster_clip(&x0, &y0, &x1, &y1);
+    half_w = g_view.cx - x0;
+    if (x1 - g_view.cx > half_w)
+        half_w = x1 - g_view.cx;
+    {
+        long long wide_lim = (long long)z * half_w * margin_num
+                           / ((long long)g_view.focal * margin_den);
+        if (wide_lim > lim)
+            lim = wide_lim;
+    }
+    return lim;
 }
 
 /* (x, z) turned by the angle a (0x1000000 a turn) as 0x3e918 does */
@@ -191,7 +211,7 @@ static int car_place(race_car *c, int xy[8], int mirror)
         if (c->seen.z < 0x20 || c->seen.z > max_z)
             return 0;
     }
-    if (iabs(c->seen.x) > c->seen.z)
+    if ((long long)iabs(c->seen.x) > frustum_x_limit(c->seen.z, 1, 2, 1))
         return 0;
     car_road_plane(c, c->yaw_drawn, &c->shadow);
     d.x = (c->shadow.x - g_camera->pos.x) >> 9;
@@ -354,7 +374,7 @@ static void car_models(race_car *c, const int m[9])
            set or the other, swapped every 16 steps (0xf6ff0, 0x14e61c) */
         static int flash = -1, flash_at;
 
-        if (c->slot == 2 && (c->bits[2] & 0xc)) {
+        if (c->police && (c->bits[2] & 0xc)) {
             if (flash < 0)
                 flash = exe_i32(0xfdb7e); /* SE: 0xf6ff0 */
             if (g_road_steps - flash_at > 0xf) {
@@ -469,7 +489,7 @@ static void car_draw(race_car *c, int mirror)
     int z_ = c->seen.z;
     int cull_z = 0x5a00 * g_scene_dist;
 
-    if (z_ < 0x20 || z_ > cull_z || 2 * z_ < iabs(c->seen.x))
+    if (z_ < 0x20 || z_ > cull_z || (long long)iabs(c->seen.x) > frustum_x_limit(z_, 2, 3, 1))
         return;
     if (mirror) {
         if (g_full_mirror) {
@@ -571,7 +591,7 @@ void cars_behind_at(int node)
         race_car *c = g_car_order[i];
         if (c->state == 6 || node != c->mirror_node)
             continue;
-        if (c == g_cars[g_player] && g_camera->mode == 0)
+        if ((c == g_cars[g_player] || c == g_camera->car) && g_camera->mode == 0)
             continue;
         if (c->own_turn)
             c->yaw_drawn = (int)((unsigned)ea_atan2(c->turn[6], c->turn[8]) << 8);

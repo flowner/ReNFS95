@@ -6,7 +6,7 @@
 
 #include "view.h"
 
-#define RACE_CARS_MAX 12
+#define RACE_CARS_MAX 80
 
 /* the player's car's tyres as last drawn (0x66148): the step they were chosen at
    (0x14e618), the two turns of the picture (0xf6fe0, 0xf6fe4), the car's x and y then
@@ -57,7 +57,7 @@ int car_seen_angle(const race_car *c);
 void cars_list(void);
 /* the road nodes ahead of the camera that have a car, a car near the start of its node
    drawn one node back (0x678a4) */
-void cars_seen(int cam_node);
+void cars_seen(int cam_node, int mirror_node);
 /* the cars at a road node, as the road reaches it (0x6837c; g_road_paint.cars) */
 void cars_at_node(int node);
 /* the cars on road node `node` in the mirror (0x68430): within ten nodes behind the

@@ -43,7 +43,7 @@ cd ~/Games/ReNFS95
 /path/to/build/renfs95
 ```
 
-Widescreen dashboard overlays in `assets/dash/` are found automatically when running `./build/renfs95` from the repository. If you move the `renfs95` binary to another folder, copy `assets/` alongside it.
+Widescreen dashboard overlays (`assets/dash/`) and upscaled horizon sky assets (`assets/sky/`) are found automatically when running `./build/renfs95` from the repository. If you move the `renfs95` binary to another folder, copy `assets/` alongside it.
 
 Or import directly from the command line:
 
@@ -54,14 +54,23 @@ Or import directly from the command line:
 ## New Features
 
 - Support for the original 1995 *The Need for Speed* DOS release (`TNFS.EXE`)
-- **New Features** submenu (`Options → New Features`):
-  - Custom window & fullscreen display resolutions with automatic Hi-Res 3D race and mirror rendering
-  - Extend Screen / Hor+ widescreen view, including 16:10 & 16:9 widescreen cockpit dashboard overlays with extended live rear-view mirrors for all 8 cars
-  - 3× Car Render Distance
-  - Extended Scene / Road Draw Distance (2× / 3× / 4×)
-  - Full Car Physics for opponents, police, and traffic
-  - Render Full Mirror View (full forward/extended draw distance and hi-res rear-view mirror)
-  - Keep Dashboard View (stay in cockpit view during crashes, flips, and spins with 360° rotated sky/horizon)
+- **New Features** submenu (`Options → New Features`, 2 pages):
+  - **Page 1/2 — Display & Visuals:**
+    - Custom window & fullscreen display resolutions with automatic Hi-Res 3D race and mirror rendering
+    - Extend Screen / Hor+ widescreen view, including 16:10 & 16:9 widescreen cockpit dashboard overlays with extended live rear-view mirrors for all 8 cars
+    - 3× Car Render Distance
+    - Extended Scene / Road Draw Distance (2× / 3× / 4×)
+    - Render Full Mirror View (full forward/extended draw distance and hi-res rear-view mirror)
+    - Keep Dashboard View (stay in cockpit view during crashes, flips, and spins with 360° rotated sky/horizon)
+    - Mirror in All Views (live rear-view mirror centered below the status bar in outside-car cameras)
+    - Improved Sky (upscaled horizon sky assets for all 14 tracks)
+  - **Page 2/2 — Driving, AI, Traffic & Police:**
+    - Independent steering turn speed & return-to-center speed sliders (`10%`–`300%`)
+    - Full Car Physics for opponents, police, and traffic
+    - Traffic density (`Off` / `0.1x`–`10.0x`, up to 60 simultaneous traffic cars)
+    - Maximum police cars (`1`–`10`), police frequency (`Off` / `0.1x`–`10.0x`), police car speed (`0.75x`–`2.00x`), and Police PIT & Block tactics
+- Replay Format v2 (saves/restores settings and snapshots for up to 80 cars; backward-compatible with original and v1.0.0 replays)
+- Widescreen & hi-res Hor+ frustum culling fixes for roadside models, vehicles, and road quads
 - Built-in first-run game data importer (Folder, CD/DVD drive, or `.iso`/`.bin`/`.img` disc image) with progress bar and automatic extraction for PortMaster
 
 ## Notes for macOS

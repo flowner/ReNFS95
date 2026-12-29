@@ -150,6 +150,19 @@ void replay_setup_record(void);
 /* replay_settings 0x5c340: the record from REPLAY.RPL (the name in CONFIG.DAT +0x3b,
    0x145558); 0 no file (the race ends at once, 0x20) */
 int replay_settings(void);
+typedef struct {
+    int other_physics;
+    int steer_turn_speed;
+    int steer_return_speed;
+    int traffic_density;
+    int max_police;
+    int police_freq;
+    int police_speed;
+    int police_natural_stop;
+} replay_cfg;
+
+void replay_set_cfg(const replay_cfg *cfg);
+void replay_get_cfg(replay_cfg *cfg);
 /* non-zero if the replay opened by replay_settings() was recorded with other_car_physics */
 int replay_has_other_physics(void);
 /* replay_start 0x5dd68: the ring, the highlights cleared */

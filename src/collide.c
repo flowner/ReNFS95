@@ -10,6 +10,7 @@
 #include "crash.h"
 #include "drive.h"
 #include "exe.h"
+#include "opponent.h"
 #include "racesnd.h"
 #include "road.h"
 #include "timing.h"
@@ -399,11 +400,23 @@ static int box_impulse(race_car *ca, race_car *cb, const vec3 *pt, const vec3 *n
     vec3 rB = { pt->x - b->pos.x, pt->y - b->pos.y, pt->z - b->pos.z };
     vec3 cA = cross_r(&rA, n), cB = cross_r(&rB, n), p, t;
     int num, den, j;
+    int imA = a->inv_mass, iiA = a->inv_inertia;
+    int imB = b->inv_mass, iiB = b->inv_inertia;
 
+    if (g_opp.police_natural_stop) {
+        if (ca->police && cb->slot >= 0 && cb->slot < g_field) {
+            imA /= 3;
+            iiA /= 3;
+        }
+        if (cb->police && ca->slot >= 0 && ca->slot < g_field) {
+            imB /= 3;
+            iiB /= 3;
+        }
+    }
     num = dot_r(&b->vel, n) - dot_r(&a->vel, n) - dot_r(&a->spin, &cA) + dot_r(&b->spin, &cB);
-    den = (a->inv_mass >> 1) + (b->inv_mass >> 1);
-    den += mulr(a->inv_inertia, dot_r(&cA, &cA)) >> 1;
-    den += mulr(b->inv_inertia, dot_r(&cB, &cB)) >> 1;
+    den = (imA >> 1) + (imB >> 1);
+    den += mulr(iiA, dot_r(&cA, &cA)) >> 1;
+    den += mulr(iiB, dot_r(&cB, &cB)) >> 1;
     j = fix_div(num, den);
     if (j < 0)
         return 0;
@@ -414,20 +427,20 @@ static int box_impulse(race_car *ca, race_car *cb, const vec3 *pt, const vec3 *n
     p.z = mulr(j, n->z);
     if (ca->slot == g_drive.viewed || cb->slot == g_drive.viewed)
         ff_cars(ca, p.x, j);
-    a->vel.x += mulr(a->inv_mass, p.x);
-    a->vel.y += mulr(a->inv_mass, p.y);
-    a->vel.z += mulr(a->inv_mass, p.z);
-    b->vel.x -= mulr(b->inv_mass, p.x);
-    b->vel.y -= mulr(b->inv_mass, p.y);
-    b->vel.z -= mulr(b->inv_mass, p.z);
+    a->vel.x += mulr(imA, p.x);
+    a->vel.y += mulr(imA, p.y);
+    a->vel.z += mulr(imA, p.z);
+    b->vel.x -= mulr(imB, p.x);
+    b->vel.y -= mulr(imB, p.y);
+    b->vel.z -= mulr(imB, p.z);
     t = cross_r(&rA, &p);
-    a->spin.x += mulr(a->inv_inertia, t.x);
-    a->spin.y += mulr(a->inv_inertia, t.y);
-    a->spin.z += mulr(a->inv_inertia, t.z);
+    a->spin.x += mulr(iiA, t.x);
+    a->spin.y += mulr(iiA, t.y);
+    a->spin.z += mulr(iiA, t.z);
     t = cross_r(&rB, &p);
-    b->spin.x -= mulr(b->inv_inertia, t.x);
-    b->spin.y -= mulr(b->inv_inertia, t.y);
-    b->spin.z -= mulr(b->inv_inertia, t.z);
+    b->spin.x -= mulr(iiB, t.x);
+    b->spin.y -= mulr(iiB, t.y);
+    b->spin.z -= mulr(iiB, t.z);
     return 1;
 }
 
@@ -478,10 +491,14 @@ static int impact(race_car *a, race_car *b)
     vec3 pt, n;
     int ha = human(a), hb = human(b), limit = exe_i32(ha || hb ? 0xf99d0 : 0xf99cc); /* SE: 0xea5b4, 0xea5b0 */
     int weigh = ((ha || hb) ? 4 : 0) + (a == g_cars[1] || b == g_cars[1] ? 2 : 0)
-              + (a == g_cars[2] || b == g_cars[2] ? 1 : 0);
+              + (a->police || b->police ? 1 : 0);
 
     if (!box_separate(&a->body, &b->body, &pt, &n) || !box_impulse(a, b, &pt, &n))
         return 0;
+    if (ha && b->police)
+        b->police_touch_step = g_drive.steps > 0 ? g_drive.steps : 1;
+    else if (hb && a->police)
+        a->police_touch_step = g_drive.steps > 0 ? g_drive.steps : 1;
     if (limit >= g_collide.impulse && !(ha && a->crashing == 1) && !(hb && b->crashing == 1)) {
         if (a->state != 4)
             crash_set_kind(a, a->state);
@@ -651,11 +668,47 @@ static int outside_lanes(const race_car *c)
    car (car 2), its throttle off */
 static void steer_to_police(race_car *c)
 {
-    const race_car *p = g_cars[2];
-    int a;
+    const race_car *p = 0;
+    int a, i, best_d = 0x7fffffff, best_chase = 0;
 
-    if (!(c->bits[2] & 1) || !p)
-        return;
+    if (g_opp.police_natural_stop) {
+        if (c->speed_abs >= 0x4786c) /* 10 mph in 16.16 m/s */
+            return;
+        for (i = 0; i < g_ncars; i++) {
+            const race_car *cand = g_cars[i];
+            int d, ad;
+
+            if (!cand || !cand->police || !(cand->part & 4) || !(cand->bits[1] & 4))
+                continue;
+            d = cand->node - c->node;
+            ad = iabs(d);
+            if (((c->bits[2] & 1) || d >= 1 || ad <= 5) && ad < best_d) {
+                p = cand;
+                best_d = ad;
+            }
+        }
+        if (!p)
+            return;
+    } else {
+        if (!(c->bits[2] & 1))
+            return;
+        for (i = 0; i < g_ncars; i++) {
+            const race_car *cand = g_cars[i];
+            int chasing, d;
+
+            if (!cand || !cand->police || !(cand->part & 4))
+                continue;
+            chasing = (cand->bits[1] & 0x24) != 0;
+            d = iabs(cand->node - c->node);
+            if (!p || (chasing && !best_chase) || (chasing == best_chase && d < best_d)) {
+                p = cand;
+                best_d = d;
+                best_chase = chasing;
+            }
+        }
+        if (!p)
+            return;
+    }
     a = (angle_of(p->pos.z - c->pos.z, p->pos.x - c->pos.x) - c->yaw) & 0xffffff;
     if (a > 0x800000)
         a -= 0x1000000;
@@ -665,6 +718,8 @@ static void steer_to_police(race_car *c)
     else if (c->steer < -0x140000)
         c->steer = -0x140000;
     c->throttle = 0;
+    if (g_opp.police_natural_stop)
+        c->braking = 0xff;
 }
 
 void collide_world(void)

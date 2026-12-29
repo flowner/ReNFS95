@@ -124,15 +124,34 @@ void camera_check(race_camera *cam, const race_car *watched)
     camera_set_mode(cam, mode);
 }
 
+const race_car *camera_nearest_police(int lo, int hi)
+{
+    const race_car *best = 0;
+    int best_abs = 0x7fffffff, i;
+
+    if (!g_drive.chase)
+        return 0;
+    for (i = g_field; i < g_field + g_drive.police && i < g_ncars; i++) {
+        const race_car *p = g_cars[i];
+        int d, ad;
+
+        if (!p || !((p->bits[1] & 0x24) || (p->bits[2] & 4)))
+            continue;
+        d = g_cars[g_player]->node - p->node;
+        if (d > lo && d <= hi) {
+            ad = d < 0 ? -d : d;
+            if (ad < best_abs) {
+                best_abs = ad;
+                best = p;
+            }
+        }
+    }
+    return best;
+}
+
 int camera_police_close(int lo, int hi)
 {
-    const race_car *p = g_cars[2];
-    int d;
-
-    if (!g_drive.chase || !((p->bits[1] & 0x24) || (p->bits[2] & 4)))
-        return 0;
-    d = g_cars[g_player]->node - p->node;
-    return d > lo && d <= hi;
+    return camera_nearest_police(lo, hi) != 0;
 }
 
 int camera_rival_close(int lo, int hi)
@@ -190,8 +209,9 @@ void camera_next(race_camera *cam)
             }
         } else if (mode == 6 && g_drive.chase) {
             if (police_close()) {
-                c = g_cars[2];
-                break;
+                c = camera_nearest_police(-1, 12);
+                if (c)
+                    break;
             }
         } else {
             /* not into the driver's seat while a tumble is shown or car is not upright */
@@ -421,7 +441,7 @@ void camera_update(race_camera *cam)
     /* the views from the rival's car (5) and the police car (6), while it is close and
        upright; else the camera behind the player's car, outside (2) */
     if ((cam->mode == 5 && (!rival_close() || !upright_on_road(g_cars[1])))
-        || (cam->mode == 6 && (!police_close() || !upright_on_road(g_cars[2])))) {
+        || (cam->mode == 6 && (!police_close() || !upright_on_road(cam->car)))) {
         camera_set_car(cam, g_cars[g_player], 2);
         return;
     }
@@ -459,4 +479,31 @@ void camera_update(race_camera *cam)
     cam->pitch = (c->pitch + cam->tilt[0]) & 0xfffc00;
     cam->roll = (c->roll + cam->tilt[2]) & 0xfffc00;
     cam->yaw = (c->yaw + cam->tilt[1]) & 0xfffc00;
+}
+
+void camera_car_mirror(const race_camera *cam, race_camera *out)
+{
+    const race_car *c = cam->car;
+    vec3 eye = g_cam_modes[0].eye, off;
+    int tilt0, tilt2;
+
+    *out = *cam;
+    out->mode = 0;
+    tilt0 = g_cam_pitch_bias + 256 * (c->body_pitch >> 8)
+          - shake_wave(c->pitch_shake, c->pitch_phase);
+    tilt2 = 128 * (c->body_roll >> 8) - shake_wave(c->roll_shake, c->roll_phase);
+    turn_eye(&eye, &off, c->pitch, c->roll, c->yaw);
+    out->pos.x = c->pos.x + off.x;
+    out->pos.y = c->pos.y + off.y;
+    out->pos.z = c->pos.z + off.z;
+    if (g_keep_dash) {
+        int floor_y = road_height(c->node, &out->pos) + 0x6000;
+        if (out->pos.y < floor_y)
+            out->pos.y = floor_y;
+    }
+    out->node = c->node;
+    out->pitch = (c->pitch + tilt0) & 0xfffc00;
+    out->roll = (c->roll + tilt2) & 0xfffc00;
+    out->yaw = c->yaw & 0xfffc00;
+    view_matrix(out);
 }

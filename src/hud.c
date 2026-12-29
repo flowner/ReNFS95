@@ -253,6 +253,8 @@ int hud_load(void)
     {
         int max_ext = g_dash.wide_16x9.mirror_ext_w > g_dash.wide_16x10.mirror_ext_w
                       ? g_dash.wide_16x9.mirror_ext_w : g_dash.wide_16x10.mirror_ext_w;
+        if (max_ext < H(25, 50))
+            max_ext = H(25, 50);
         g_hud_mirror.w = g_dash.place[1][0] - g_dash.place[0][0] + 1;
         g_hud_mirror.h = g_dash.place[1][1] - g_dash.place[0][1] + 1;
         g_hud_mirror.pix = calloc((size_t)((g_hud_mirror.w + max_ext) * g_hud_mirror.h), 1);
@@ -1582,6 +1584,12 @@ static void small_tach_hires(const hud_car *c)
     }
 }
 
+void hud_outside_mirror_pos(int mw, int *x0, int *y0)
+{
+    *x0 = (H(320, 640) - mw) / 2;
+    *y0 = H(18, 36);
+}
+
 void hud_outside_frame(const hud_car *c, int redraw, int layout)
 {
     int extend_wide = video_hires_active() && g_hud_extend_bottom > 0 && video_hires_fb() != 0;
@@ -1643,6 +1651,25 @@ void hud_outside_frame(const hud_car *c, int redraw, int layout)
         small_tach(c);
         if (g_hud.map && g_hud_map.pix)
             blit_pixels(g_hud_map.pix, g_hud_map.w, g_hud_map.h, H(0x103, 0x206), H(0x7e, 0x130), COPY);
+    }
+    if (g_hud.mirror && g_hud_mirror.pix) {
+        int mw = g_hud_mirror.w, mh = g_hud_mirror.h;
+        int mx0, my0, b = H(1, 2);
+        hud_outside_mirror_pos(mw, &mx0, &my0);
+        window_set(&g_hud_screen);
+        redraw_clip();
+        raster_fill(mx0 - b, my0 - b, mw + 2 * b, mh + 2 * b, g_marker_line);
+        blit_pixels(g_hud_mirror.pix, mw, mh, mx0, my0, COPY);
+        if (video_hires_active()) {
+            unsigned char *mask = video_hires_mask();
+            int bx0 = mx0 - b < 0 ? 0 : mx0 - b;
+            int by0 = my0 - b < 0 ? 0 : my0 - b;
+            int bx1 = mx0 + mw + b > 640 ? 640 : mx0 + mw + b;
+            int by1 = my0 + mh + b > 480 ? 480 : my0 + mh + b;
+            for (int y = by0; y < by1; y++)
+                if (bx1 > bx0)
+                    memset(mask + (long)y * 640 + bx0, 0, (size_t)(bx1 - bx0));
+        }
     }
     hud_bar_draw();            /* 0x5c5d0 */
 }
@@ -1812,17 +1839,20 @@ void hud_map(const hud_map_state *m)
         }
     }
 
-    /* the police, near enough: its dot flashing */
-    if (m->cop) {
-        int apart = (short)(m->node - m->cop_node);
+    /* the police, near enough: their dots flashing */
+    if (m->n_cops > 0) {
+        int k;
 
-        apart = (short)(apart < 0 ? -apart : apart);
-        if (apart < 0x140) {
-            map_point(&v, m->cop_node, &x, &y);
-            if ((x < 0 ? -x : x) < H(0x1c, 0x38) && (y < 0 ? -y : y) < H(0x1d, 0x44)) {
-                if (++g_hud.cop_flash > 10)
-                    g_hud.cop_flash = 0;
-                map_dot(MAP_X + x, MAP_DOT_Y - y, g_marker_colour[g_hud.cop_flash > 5 ? 0 : 6]);
+        if (++g_hud.cop_flash > 10)
+            g_hud.cop_flash = 0;
+        for (k = 0; k < m->n_cops && k < 10; k++) {
+            int apart = (short)(m->node - m->cop_nodes[k]);
+
+            apart = (short)(apart < 0 ? -apart : apart);
+            if (apart < 0x140) {
+                map_point(&v, m->cop_nodes[k], &x, &y);
+                if ((x < 0 ? -x : x) < H(0x1c, 0x38) && (y < 0 ? -y : y) < H(0x1d, 0x44))
+                    map_dot(MAP_X + x, MAP_DOT_Y - y, g_marker_colour[g_hud.cop_flash > 5 ? 0 : 6]);
             }
         }
     }

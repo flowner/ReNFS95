@@ -8,14 +8,24 @@
 
 - Native SDL2 port of the original 1995 *The Need for Speed* (`TNFS.EXE`) single-player game: tracks, cars, head-to-head, single race, time trial, tournaments, police, traffic, replays, showcase, records, music, speech, English & German.
 - Smooth 60 FPS interpolation (toggle with `F11`).
-- **New Features** submenu (Options → New Features):
-  - Custom window & fullscreen resolutions with automatic Hi-Res 3D race and mirror rendering
-  - Extend Screen / Hor+ widescreen view, including 16:10 & 16:9 widescreen cockpit dashboard overlays with extended live rear-view mirrors for all 8 cars
-  - 3× Car Render Distance
-  - Extended Scene Draw Distance (2× / 3× / 4×)
-  - Full car physics option for opponents, police, and traffic
-  - Render Full Mirror View (full forward/extended draw distance and hi-res rear-view mirror)
-  - Keep Dashboard View (stay in cockpit view during crashes, flips, and spins with 360° rotated sky/horizon)
+- **New Features** submenu (Options → New Features, 2 pages):
+  - **Page 1/2 — Display & Visuals:**
+    - Custom window & fullscreen resolutions with automatic Hi-Res 3D race and mirror rendering
+    - Extend Screen / Hor+ widescreen view, including 16:10 & 16:9 widescreen cockpit dashboard overlays with extended live rear-view mirrors for all 8 cars
+    - 3× Car Render Distance
+    - Extended Scene Draw Distance (2× / 3× / 4×)
+    - Render Full Mirror View (full forward/extended draw distance and hi-res rear-view mirror)
+    - Keep Dashboard View (stay in cockpit view during crashes, flips, and spins with 360° rotated sky/horizon)
+    - Mirror in All Views (live rear-view mirror centered below the status bar in outside-car cameras)
+    - Improved Sky (upscaled PackBits-compressed horizon sky textures for all 14 tracks)
+  - **Page 2/2 — Driving, AI, Traffic & Police:**
+    - Independent steering turn speed & return-to-center speed sliders (`10%`–`300%`)
+    - Full car physics option for opponents, police, and traffic
+    - Traffic density (`Off` / `0.1x`–`10.0x`, up to 60 simultaneous traffic cars; engine limit expanded to 80 cars)
+    - Maximum police cars (`1`–`10`) with multi-police radar, nearest-siren Doppler audio, map dots, lightbars, and camera cycling
+    - Police spawn frequency (`Off` / `0.1x`–`10.0x`) and police car speed (`0.75x`–`2.00x`)
+    - Police PIT & Block mode (physical ramming/blocking tactics instead of automatic player slowdown)
+- **Replay Format v2:** Saves and restores steering, AI, traffic, and police settings plus snapshots for up to 80 cars (backward-compatible with original 1995/SE and v1.0.0 replays).
 - Built-in **first-run game data importer** supporting:
   - Game folder or mounted CD/DVD drive
   - Standard ISO 9660 (`.iso`) and raw 2352-byte MODE1/MODE2 CD images (`.bin`, `.img`)
@@ -46,11 +56,11 @@ Or place `TNFS.EXE`, `FRONTEND/`, `GAMEDATA/`, and `SIMDATA/` directly in the sa
 ## Platforms
 
 ### Windows (64-bit)
-Download `renfs95-1.0.0-windows-x86_64.zip`, unpack it, and double-click `renfs95.exe`. `SDL2.dll` is included.
+Download `renfs95-1.1.0-windows-x86_64.zip`, unpack it, and double-click `renfs95.exe`. `SDL2.dll` is included.
 On first run, select your 1995 game folder, CD/DVD drive, or `.iso`/`.bin`/`.img` image.
 
 ### Linux (x86-64)
-Download `renfs95-1.0.0-linux-x86_64.tar.gz` and unpack it. Ensure SDL2 is installed:
+Download `renfs95-1.1.0-linux-x86_64.tar.gz` and unpack it. Ensure SDL2 is installed:
 - Debian / Ubuntu / Mint: `sudo apt install libsdl2-2.0-0`
 - Fedora: `sudo dnf install SDL2`
 - Arch: `sudo pacman -S sdl2`
@@ -61,7 +71,7 @@ Optional for GUI folder/image picker on first run: `zenity` or `kdialog` (otherw
 Prebuilt macOS binaries are not included in this release. See [BUILD_MACOS.md](BUILD_MACOS.md) for step-by-step instructions to build ReNFS95 on Apple Silicon or Intel Macs.
 
 ### PortMaster (aarch64)
-Download `renfs95-1.0.0-portmaster-aarch64.zip` and extract its contents into your PortMaster `ports/` directory (so you have `ports/ReNFS95.sh` and `ports/renfs95/`).
+Download `renfs95-1.1.0-portmaster-aarch64.zip` and extract its contents into your PortMaster `ports/` directory (so you have `ports/ReNFS95.sh` and `ports/renfs95/`).
 Copy your 1995 *The Need for Speed* files (`TNFS.EXE`, `FRONTEND/`, `GAMEDATA/`, `SIMDATA/`) or a `.iso`/`.bin`/`.img` disc image into `ports/renfs95/gamedata/`. If you place a disc image there, ReNFS95 extracts it automatically on first launch.
 
 ## Controls
@@ -96,8 +106,17 @@ Key `renfs.cfg` options:
 - `car_render_dist 0` — 3× car render distance (`1`)
 - `scene_dist 0` — road/scenery draw distance (`0`–`3`)
 - `other_car_physics 0` — full physics for opponents/police/traffic (`1`)
+- `traffic_density 10` — traffic multiplier in tenths (`0` = off, `10` = 1.0× normal, `100` = 10.0×)
+- `max_police 1` — maximum simultaneous police cars (`1`–`10`)
+- `police_freq 10` — police spawn frequency in tenths (`0` = off, `10` = 1.0× normal, `100` = 10.0×)
+- `police_speed 100` — police speed percent (`75`–`200`, `100` = 1.00× normal)
+- `police_natural_stop 0` — physical police PIT & Block tactics instead of auto-slowing player (`1`)
 - `full_mirror 0` — render rear-view mirror at full forward distance (`1`)
 - `keep_dash 0` — keep dashboard view during crashes/flips; enables `full_mirror` (`1`)
+- `mirror_all_cameras 0` — show rear-view mirror in outside cameras below status bar (`1`)
+- `improved_sky 0` — use upscaled horizon sky assets on all 14 tracks (`1`)
+- `steer_turn_speed 100` — steering wheel turn speed percentage (`10`–`300`, `100` = original)
+- `steer_return_speed 100` — steering wheel return-to-center speed percentage (`10`–`300`, `100` = original)
 - `forcefeedback 100` — rumble / force feedback strength (`0`–`100`)
 
 ## Building from Source
@@ -109,7 +128,7 @@ cmake --build build -j
 
 Dependencies: C11 compiler, CMake ≥ 3.16, SDL2 development headers, and `pkg-config` (optional if CMake finds SDL2 directly). On Windows (MinGW-w64), `comdlg32`, `shell32`, and `ole32` are linked automatically for native dialogs.
 
-Widescreen cockpit dashboard overlays are located in `assets/dash/` and are loaded automatically from next to the binary or from the repository root.
+Widescreen cockpit dashboard overlays (`assets/dash/`) and upscaled horizon sky textures (`assets/sky/`) are loaded automatically from next to the binary or from the repository root.
 
 Source code is in [`src/`](src/).
 

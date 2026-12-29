@@ -108,12 +108,17 @@ void road_objects_start(void)
     r->xnode = rd32(placement(r->xnext));
 }
 
-/* 0x59430: a picture's corners all within 2048 pixels across */
+static int g_left, g_top, g_right, g_bottom;   /* 0x143da4, 0x143da8, 0x143da0, 0x143d9c */
+
+/* 0x59430: a picture's corners within the viewport plus a scaled horizontal guard */
 static int near_enough(const scr2 *s)
 {
+    int lim = 0x800 * g_rs;
+    int lo = g_left - lim;
+    int hi = g_right + lim;
     int i;
     for (i = 0; i < 4; i++)
-        if (s[i].x > 0x800 || s[i].x < -0x800)
+        if (s[i].x > hi || s[i].x < lo)
             return 0;
     return 1;
 }
@@ -190,8 +195,6 @@ static void draw_object(int row, int draw)
 }
 
 /* --- the road's quads --- */
-
-static int g_left, g_top, g_right, g_bottom;   /* 0x143da4, 0x143da8, 0x143da0, 0x143d9c */
 
 int g_road_mirror;
 
@@ -361,9 +364,23 @@ void road_model(int k, const vec3 *pos, int angle)
         if (v.z < -0x40 || v.z > max_z)
             return;
     }
-    side = abs(g_model_wide ? v.x / 2 : v.x);
-    if (side > v.z && abs(v.x) > 0x500)
-        return;
+    {
+        int x0, y0, x1, y1, half_w;
+        long long z_lim = v.z;
+
+        raster_clip(&x0, &y0, &x1, &y1);
+        half_w = g_view.cx - x0;
+        if (x1 - g_view.cx > half_w)
+            half_w = x1 - g_view.cx;
+        if (v.z > 0 && g_view.focal > 0) {
+            long long wide_lim = (long long)v.z * half_w * 2 / g_view.focal;
+            if (wide_lim > z_lim)
+                z_lim = wide_lim;
+        }
+        side = abs(g_model_wide ? v.x / 2 : v.x);
+        if ((long long)side > z_lim && abs(v.x) > 0x500)
+            return;
+    }
     if (v.z < 0x219)
         md->flags |= 2;
     else
